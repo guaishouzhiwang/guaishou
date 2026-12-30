@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta name="huixing-studio" content="0.2.1">
+<meta name="huixing-studio" content="0.3.0">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>慧星 · ComfyUI 绘画面板</title>
@@ -23,7 +23,7 @@ if(location.protocol!=="file:" && !location.pathname.endsWith("/"))location.repl
 <div class="action"><div id="notice" hidden></div><div class="line"><button id="reset" title="恢复当前模式默认参数，保留提示词和底模" data-i="reset"></button><label class="amount18">任务数<input type="number" id="queueAmount" aria-label="任务数" min="1" max="100" step="1" value="1"></label><button class="primary" id="run"></button><button id="jump" class="outline" data-i="image" title="查看画布">画布</button></div></div>
 </section>
 <section class="viewer">
-<div class="line viewhead"><strong data-i="image">画布预览</strong><span class="tag" id="badge"></span><div class="spacer"></div><button id="reuse" title="送入参考图" data-i="ref">用作参考</button><button id="save" data-i="save" title="下载当前作品"></button><button id="full" data-i="full" title="放大查看"></button></div>
+<div class="line viewhead"><strong data-i="image">画布预览</strong><span class="tag" id="badge"></span><div class="spacer"></div><button id="artStar" class="artStar" data-i="star" title="收藏作品" hidden></button><button id="reuse" title="送入参考图" data-i="ref">用作参考</button><button id="save" data-i="save" title="下载当前作品"></button><button id="full" data-i="full" title="放大查看"></button></div>
 <div id="stage"></div>
 <div id="progress" hidden><div class="line"><span id="status"></span><div class="spacer"></div><button id="cancel">停止任务</button></div><progress id="progressBar"></progress></div>
 <div id="strip"></div>
@@ -35,6 +35,7 @@ if(location.protocol!=="file:" && !location.pathname.endsWith("/"))location.repl
 <div id="toast" role="status" hidden></div>
 <script src="scene.js"></script>
 <script src="graph.js"></script>
+<script src="favorites.js"></script>
 <script src="studio.js"></script>
 <script src="lexicon.js"></script>
 </body>

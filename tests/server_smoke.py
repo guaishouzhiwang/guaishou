@@ -33,7 +33,7 @@ async def check(folder):
     (folder / "example.civitai.info").write_text('{"trainedWords":["cloud"]}')
     Image.new("RGB", (1280, 800)).save(folder / "example.preview.png")
     async with TestClient(TestServer(app)) as client:
-        for path in ["", "studio.js", "style.css", "graph.js", "scene.js", "lexicon.js", "theme.js"]:
+        for path in ["", "studio.js", "style.css", "graph.js", "scene.js", "lexicon.js", "theme.js", "favorites.js"]:
             response = await client.get("/huixing/" + path)
             assert response.status == 200 and await response.read()
         assert (await client.get("/huixing/__init__.py")).status == 404

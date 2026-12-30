@@ -5,6 +5,8 @@ const samples=examples.map(([caption,text],i)=>({file:"example-"+i+".safetensors
 const catalogSamples=samples;
 const art=examples.map((_,i)=>landscape(i,true));
 const paths={
+ star:"m12 2.5 2.95 6 6.65.97-4.8 4.68 1.13 6.6L12 17.63 6.07 20.75l1.13-6.6-4.8-4.68 6.65-.97Z",
+ folder:"M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 9h18",
  tasks:"M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1",
  image:"M3 4h18v16H3z M3 16l6-6 5 5 3-3 4 4 M16 8a1 1 0 1 0 .1 0",
  ref:"M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M12 6a3 3 0 1 0 .01 6A3 3 0 0 0 12 6M6.5 18a5.6 5.6 0 0 1 11 0",
@@ -49,6 +51,7 @@ function toast(msg){
 function notice(msg=""){$("notice").textContent=msg;$("notice").hidden=!msg}
 const motion=window.HuiXingTheme;
 function modal(name,...children){
+ $("dialog")._artDispose?.();
  const changed=$("dialog").open&&$("dhead").firstChild.textContent!==name;
 
  $("dialog").className="";$("dhead").firstChild.textContent=name;$("body").replaceChildren(...children);
@@ -94,7 +97,7 @@ const thumb=f=>demo?f.src:url("huixing/thumb/local",fileQuery(f));
 async function request(path,config={}){
  const headers=new Headers(config.headers);if(user)headers.set("Comfy-User",user);
  const res=await fetch(url(path),{...config,headers});
- const data=await res.json().catch(()=>null);
+ const data=await (path.startsWith("history/")?res.text().then(window.HXCollection.parseHistory):res.json()).catch(()=>null);
  if(!res.ok||data===null){
   const err=Object.entries(data?.node_errors||{}).map(([id,x])=>id+" "+x.class_type+" · "+x.errors.map(y=>y.details||y.message).join(" ")).join("\n");
   throw Error(err||data?.error?.message||data?.error||"接口请求失败 ("+res.status+") "+path);
@@ -135,7 +138,7 @@ async function refresh(){
   }
   await loadAtlas();connected=true;
   Object.values(states).forEach(align);
-  $("connection").textContent=demo?"0.2.1 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
+  $("connection").textContent=demo?"0.3.0 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
  }catch(e){connected=false;$("connection").textContent="连接失败";$("connection").className="";notice("请确认 ComfyUI 已启动，再点顶部刷新。"+e.message)}
  render();
 }
@@ -420,7 +423,7 @@ function settingsPanel(){
  const out=box("prefs",title("外观与主题色"),window.HuiXingTheme.panel(),title("提示词粘贴方式"),switches,hint("仅影响「粘贴」按钮。Ctrl+V、长按粘贴和手动粘贴始终覆盖。"),
   title("提示词存档 · "+prefs.entries.length+" 份"),row(button("导出备份",backup,"outline","save"),button("合并导入",()=>pick(".json",restore),"outline","up")),hint("保存在此浏览器。换电脑前可以导出一份备份。"),
   title("LoRA 图册"),hint(catalogStatus()),row(button("打开我的图册",openAlbum,"outline"),button("导入图册索引",()=>pick(".json",importAtlas),"outline"),button("清除索引",async()=>{localStorage.removeItem(storage+"-catalog");catalogDate=0;await loadAtlas();render();settingsPanel()},"outline")),
-  title("慧星 · 0.2.1"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
+  title("慧星 · 0.3.0"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
  modal("设置",out);
 }
 $("prefs").onclick=settingsPanel;
@@ -1258,7 +1261,7 @@ function swapPreview(next){
  next.decode().then(commit,commit);
 }
 function show(file=null){
- current=file;
+ current=file;collection.current(file);
  const video=file&&/\.(mp4|webm|mov|mkv|m4v)$/i.test(file.filename);
  const x=file?media(file,true):picture(landscape(example),examples[example][0]);
  if(!video){x.loading="eager";x.fetchPriority="high"}
@@ -1270,7 +1273,7 @@ function show(file=null){
  const strip=$("strip");
  if(!strip._rail){
   const tray=box("thumbs"),count=hint("");
-  const head=row(title("历史作品"),count,space(),button("回到最新",()=>{if(recent[0])show(recent[0]);tray.scrollLeft=0},"link"),button("查看全部",historyPanel,"link","history"));
+  const head=row(title("历史作品"),count,space(),collection.folder(),button("回到最新",()=>{if(recent[0])show(recent[0]);tray.scrollLeft=0},"link artLatest"),button("查看全部",historyPanel,"link","history"));
   strip.replaceChildren(head,tray);strip._rail={tray,count,items:new Map()};
  }
  const {tray,count,items}=strip._rail;
@@ -1282,8 +1285,9 @@ function show(file=null){
   recent.forEach((f,i)=>{
    let b=items.get(f);
    if(!b){
-    b=button("",()=>show(f),"","","查看 "+(f.title||f.filename));
-    b.append(media(f),el("span","",f.job?"#"+f.job:f.title||f.filename));
+    const go=button("",()=>show(f),"artGo","","查看 "+(f.title||f.filename));
+    go.append(media(f),el("span","",f.job?"#"+f.job:f.title||f.filename));
+    b=box("artFrame",go,collection.star(f));
     items.set(f,b);
    }
    if(tray.children[i]!==b)tray.insertBefore(b,tray.children[i]||null);
@@ -1310,9 +1314,9 @@ $("reuse").onclick=async()=>{
 function historyPanel(){
  const grid=box("cards");
  for(const f of recent){
-  const b=button("",()=>{show(f);closeModal()},"tile");b.append(media(f),el("b","",f.filename));grid.append(b);
+  const b=button("",()=>{show(f);closeModal()},"tile");b.append(media(f),el("b","",f.filename));grid.append(box("artCell",b,collection.star(f)));
  }
- modal("生成历史",row(hint("点击图片返回画布"),space(),button("回到最新",()=>{show(recent[0]);closeModal()},"link")),recent.length?grid:hint("还没有生成记录"));
+ modal("生成历史",row(collection.folder(),hint("点击图片返回画布"),space(),button("回到最新",()=>{show(recent[0]);closeModal()},"link")),recent.length?grid:hint("还没有生成记录"));
 }
 $("history").onclick=historyPanel;
 const jobs=new Map(),busyStates=["running","pending","submitted"];
@@ -1322,6 +1326,7 @@ let submitting=false,queueError="",selectedJob=null;
 const ongoing=t=>busyStates.includes(t.status);
 
 const clock=n=>n?new Date(n).toLocaleString("zh-CN",{hour12:false}):"未记录";
+const collection=window.HXCollection.mount({$,box,el,row,title,hint,space,button,modal,toast,storage,modes,view,demo,user,clock,elapsed});
 function elapsed(ms){
  if(!Number.isFinite(ms)||ms<0)return "未记录";
  if(ms<60000)return (ms/1000).toFixed(1)+" 秒";
@@ -1375,7 +1380,7 @@ function taskDetail(t){
  const grid=box("cards");
  for(const f of t.files||[]){
   const b=button("",()=>{closeModal();show(f);zoom()},"tile");
-  b.append(media(f),el("b","",f.filename));grid.append(b);
+  b.append(media(f),el("b","",f.filename));grid.append(box("artCell",b,collection.star(f)));
  }
  const data=box("jobFacts"),live=el("progress"),msg=el("p","muted");
  const before=t.status;
@@ -1392,7 +1397,7 @@ function taskDetail(t){
  modal("任务详情",row(button("返回列表",openTasks,"outline"),space(),title("#"+t.number+" · "+modes[t.mode]),t.snapshot?button("查看工作流",()=>graphDetail(t),"outline","flow"):box("")),msg,live,data,t.error?box("tip",t.error):box(""),grid);
 }
 
-$("dialog").addEventListener("close",()=>{selectedJob=null});
+$("dialog").addEventListener("close",()=>{selectedJob=null;if(!$("dialog").open)$("dialog")._artDispose?.()});
 $("run").onclick=async()=>{
  if(submitting||uploading)return;
  notice();
@@ -1446,12 +1451,12 @@ function connect(){
 }
 const readOutput=(entry,t)=>{
  const files=new Map();
- for(const out of Object.values(entry.outputs||{})){
+ for(const [output,out] of Object.entries(entry.outputs||{})){
   for(const key of ["images","gifs","videos"]){
    if(!Array.isArray(out?.[key]))continue;
    for(const v of out[key]){
     if(typeof v?.filename!=="string")continue;
-    const f={filename:v.filename,subfolder:v.subfolder||"",type:v.type||"output",mode:t.mode,job:t.number,title:v.filename};
+    const f={output,filename:v.filename,subfolder:v.subfolder||"",type:v.type||"output",mode:t.mode,job:t.number,title:v.filename};
     files.set(view(f),f);
    }
   }
@@ -1459,13 +1464,14 @@ const readOutput=(entry,t)=>{
  const all=Array.from(files.values()),saved=all.filter(f=>f.type==="output");
  return saved.length?saved:all;
 };
-function finishTask(t,result,error=""){
+function finishTask(t,result,error="",graph){
  if(activeTask!==t)return;
  clearTimeout(watchTimer);activeTask=null;
  try{sessionStorage.removeItem(activeKey)}catch{}
  t.status=result;t.end=t.serverEnd||Date.now();t.error=error;t.ratio=null;t.step="";
  if(error){paused18=true;notice(error+" 后续任务已暂停。")}
  if(t.files?.length){
+  collection.collect(t,graph);
   const ids=new Set(t.files.map(view));
   recent=[...t.files,...recent.filter(f=>!ids.has(view(f)))].slice(0,120);
   show(recent[0]);persist();
@@ -1490,7 +1496,7 @@ async function checkTask(){
    if(messages.some(x=>x[0]==="execution_interrupted"))return finishTask(t,"cancelled");
    if(entry.status?.status_str==="error"||t.error)return finishTask(t,"failed",t.error||"ComfyUI 执行失败。");
    t.files=readOutput(entry,t);
-   return finishTask(t,"done");
+   return finishTask(t,"done","",entry.prompt?.[2]);
   }
   if(t.error)return finishTask(t,"failed",t.error);
   if(!t.lastCount||Date.now()-t.lastCount>8000){
@@ -1517,7 +1523,7 @@ async function pump(){
   const data=await request("prompt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
   if(!data.prompt_id)throw Error("服务未返回任务编号。");
   t.serverId=data.prompt_id;
-  try{sessionStorage.setItem(activeKey,JSON.stringify({id:t.id,serverId:t.serverId,mode:t.mode,number:t.number,added:t.added}))}catch{}
+  try{sessionStorage.setItem(activeKey,JSON.stringify({id:t.id,serverId:t.serverId,mode:t.mode,number:t.number,added:t.added,split:t.split,model:t.model}))}catch{}
   checkTask();
  }catch(err){finishTask(t,"failed","提交未确认，请先在 ComfyUI 核对，避免重复生成。"+err.message)}
  finally{pumpBusy=false}
@@ -1554,7 +1560,7 @@ async function queueLive(){
  const prompt=native||context==="flow"?nodes.find(n=>typeof n.inputs?.text==="string")?.inputs.text||"工作流":YH.join(s.style,s.positive);
  for(let i=0;i<amount;i++){
   const id="local-"+(++number),snapshot=i&&!native&&context!=="flow"?YH.build(s):graph;
-  jobs.set(id,{id,number,added:Date.now(),status:"pending",files:[],mode:context,model,prompt,snapshot,canvasCopy,own:true});
+  jobs.set(id,{id,number,added:Date.now(),status:"pending",files:[],mode:context,model,prompt,snapshot,canvasCopy,own:true,split:context==="flow"?null:window.HXCollection.prompts(s)});
  }
  $("queueAmount").value="1";jobChanged();pump();
 }
@@ -1692,7 +1698,7 @@ function enqueueSample(graph){
   const id="preview-"+(++number);
   let snap=snapshot;
   if(j&&!canvasCopy&&mode!=="flow")snap=YH.build({...s,params:{...s.params,batch:1}});
-  jobs.set(id,{id,number,mode:branchMode,status:"pending",added:Date.now(),files:[],own:true,model,prompt,sample:(number+3)%samples.length,passes,snapshot:snap,canvasCopy});
+  jobs.set(id,{id,number,mode:branchMode,status:"pending",added:Date.now(),files:[],own:true,model,prompt,sample:(number+3)%samples.length,passes,snapshot:snap,canvasCopy,split:canvasCopy||mode==="flow"?null:window.HXCollection.prompts(s)});
  }
  queueDirty=dirtyLive=true;if(paused18)paintQueue();else tick();
  field.value="1";
@@ -1713,6 +1719,7 @@ function tick(){
  t.ratio=step/total;t.step=pos+" / "+t.passes[phase]+" · "+Math.round(t.ratio*100)+"%";t.node="模拟采样"+(t.passes.length>1?" · 第 "+(phase+1)+" 阶段":"");
  if(step===total){
   t.status="done";t.end=Date.now();t.files=[{...exampleFile(t.sample,t.mode),job:t.number}];
+  collection.collect(t);
   recent=[...t.files,...recent].slice(0,120);
   if(jobs.size>160)for(const old of [...jobs.values()].filter(j=>!ongoing(j)).sort(compare).slice(120))if(old.id!==selectedJob)jobs.delete(old.id);
   queueDirty=dirtyLive=true;show(recent[0]);
@@ -1726,6 +1733,7 @@ if(demo){
  recent.forEach((f,i)=>{
   const end=now-150000-i*240000,start=end-47000-i*3500,id="preview-"+(number-i);
   jobs.set(id,{id,number:number-i,mode:"image",status:"done",own:true,added:start-1900*(i+1),start,end,model:"example-xl.safetensors",prompt:examples[i][1],files:[f]});
+  f.recipe={mode:"image",preset:true,models:["example-xl.safetensors"],prompts:{positive:examples[i][1]}};
  });
 }
 $("jump").onclick=()=>{

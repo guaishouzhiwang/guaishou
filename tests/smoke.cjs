@@ -26,7 +26,7 @@ for(const mode of ["image","ref","img","video"]){
 
 const queue=source.slice(source.indexOf("let activeTask=null"),source.indexOf("const now=Date.now();"));
 const build = new Function("request","timers","assert", [
- 'const jobs=new Map(),storage="test",demo=false,connected=true,client="test",document={hidden:false};',
+ 'const collection={collect(){}},jobs=new Map(),storage="test",demo=false,connected=true,client="test",document={hidden:false};',
  'let paused18=false,selectedJob=null,queueDirty=false,dirtyLive=false,queueError="",recent=[];',
  'const sessionStorage={setItem(){},removeItem(){}},view=f=>f.filename,notice=()=>{},show=()=>{},persist=()=>{};',
  'const setTimeout=(fn,ms)=>{if(!ms)timers.push(fn)},clearTimeout=()=>{},paintQueue=()=>{},requestAnimationFrame=()=>0;',

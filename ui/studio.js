@@ -139,7 +139,7 @@ async function refresh(){
   }
   await loadAtlas();connected=true;
   Object.values(states).forEach(align);
-  $("connection").textContent=demo?"0.3.1 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
+  $("connection").textContent=demo?"0.4.0 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
  }catch(e){connected=false;$("connection").textContent="连接失败";$("connection").className="";notice("请确认 ComfyUI 已启动，再点顶部刷新。"+e.message)}
  render();
 }
@@ -424,7 +424,7 @@ function settingsPanel(){
  const out=box("prefs",title("外观与主题色"),window.HuiXingTheme.panel(),title("提示词粘贴方式"),switches,hint("仅影响「粘贴」按钮。Ctrl+V、长按粘贴和手动粘贴始终覆盖。"),
   title("提示词存档 · "+prefs.entries.length+" 份"),row(button("导出备份",backup,"outline","save"),button("合并导入",()=>pick(".json",restore),"outline","up")),hint("保存在此浏览器。换电脑前可以导出一份备份。"),
   title("LoRA 图册"),hint(catalogStatus()),row(button("打开我的图册",openAlbum,"outline"),button("导入图册索引",()=>pick(".json",importAtlas),"outline"),button("清除索引",async()=>{localStorage.removeItem(storage+"-catalog");catalogDate=0;await loadAtlas();render();settingsPanel()},"outline")),
-  title("慧星 · 0.3.1"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
+  title("慧星 · 0.4.0"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
  modal("设置",out);
 }
 $("prefs").onclick=settingsPanel;
@@ -625,7 +625,7 @@ window.addEventListener("message",async e=>{
  if(!framed||e.source!==parent||e.origin!==location.origin)return;
  if(e.data?.yhMode&&boardOpen)closeBoard();
  if(e.data?.yhProgress){onEvent(e.data.yhProgress.type,e.data.yhProgress.data);return}
- try{if(Object.hasOwn(modes,e.data?.yhMode))switchMode(e.data.yhMode);if(e.data?.yhError)throw Error(e.data.yhError);if(e.data?.yhGraph)await loadFlow(e.data.yhGraph,"当前节点画布")}catch(err){notice(err.message)}
+ try{if(Object.hasOwn(modes,e.data?.yhMode))switchMode(e.data.yhMode);if(e.data?.yhError)throw Error(e.data.yhError);if(e.data?.yhGraph)syncCanvas(true)}catch(err){notice(err.message)}
 });
 async function acceptJSON(f){
  if(f.size>16e6)throw Error("工作流文件过大");
@@ -633,9 +633,9 @@ async function acceptJSON(f){
   if(canFile()&&typeof v==="number"&&Number.isInteger(v)&&!Number.isSafeInteger(v)&&ctx?.source&&String(v)!==ctx.source)throw Error("文件中有超长整数，为保留种子精度请用本机原画布打开");
   return v;
  });
- if(canFile()&&Array.isArray(data?.nodes)&&(!data.extra?.huixing||data.extra.huixing.mode==="image")){loadCanvasFile(data,f.name);return}
+ if(canFile()&&Array.isArray(data?.nodes)&&data.nodes.length){loadCanvasFile(data,f.name);return}
  const entry=data?.extra?.huixing;
- if(entry?.version===1 && Object.hasOwn(modes,entry.mode)){switchMode(entry.mode);return}
+ if(!data?.nodes?.length&&entry?.version===1 && Object.hasOwn(modes,entry.mode)){nativeMode=false;switchMode(entry.mode);return}
  await loadFlow(data,f.name);switchMode("flow");
 }
 window.addEventListener("dragover",e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault()});
@@ -650,7 +650,7 @@ const nodeNames={
  CheckpointLoaderSimple:"基础模型",ImageOnlyCheckpointLoader:"视频模型",CLIPTextEncode:"文本编码",CLIPSetLastLayer:"CLIP 跳层",LoraLoader:"加载 LoRA",VAELoader:"加载 VAE",VAEEncode:"VAE 编码",VAEDecode:"VAE 解码",VAEDecodeTiled:"分块解码",EmptyLatentImage:"空白潜空间",KSampler:"采样器",LatentUpscaleBy:"潜空间放大",SaveImage:"保存图片",PreviewImage:"预览图片",ImageScale:"图像缩放",ImageScaleBy:"按比例缩放",ImageSharpen:"图像锐化",ImageUpscaleWithModel:"模型放大",UpscaleModelLoader:"放大模型",LoadImage:"载入图片",RepeatLatentBatch:"潜空间批次",SaveAnimatedWEBP:"保存动态 WebP",SaveVideo:"保存视频",CreateVideo:"合成视频",IPAdapterUnifiedLoader:"参考模型",IPAdapterAdvanced:"角色特征",IPAdapter:"角色参考",RescaleCFG:"CFG 重缩放",SVD_img2vid_Conditioning:"视频条件",VideoLinearCFGGuidance:"视频引导",StringConcatenate:"合并文本"
 };
 const keyNames={ckpt_name:"模型文件",model_name:"放大模型",text:"提示词",width:"宽度",height:"高度",batch_size:"批量",lora_name:"LoRA 名称",strength_model:"模型强度",strength_clip:"CLIP 强度",stop_at_clip_layer:"CLIP 停止层",vae_name:"VAE 文件",seed:"种子",steps:"采样步数",cfg:"引导系数 CFG",sampler_name:"采样算法",scheduler:"调度器",denoise:"降噪强度",upscale_method:"缩放算法",scale_by:"缩放倍数",filename_prefix:"保存路径前缀",image:"输入图片",tile_size:"分块大小",overlap:"重叠像素",temporal_size:"时间分块",temporal_overlap:"时间重叠",sharpen_radius:"锐化半径",sigma:"标准差",alpha:"锐化强度",multiplier:"倍率",clip:"文本编码器",model:"模型",positive:"正面条件",negative:"负面条件",latent_image:"潜空间",samples:"采样结果",images:"图像",string_a:"画风提示词",string_b:"主要提示词",delimiter:"分隔符",weight:"权重",weight_type:"权重类型",start_at:"开始比例",end_at:"结束比例",fps:"帧率",video_frames:"帧数",motion_bucket_id:"运动幅度",augmentation_level:"增强噪声",min_cfg:"最小 CFG",preset:"预设",format:"格式",quality:"质量",codec:"编码",lossless:"无损",method:"编码方式",control_after_generate:"生成后的种子策略",noise_seed:"噪声种子",crop:"裁切",steps2:"第二阶段步数"};
-let nativeMode=false;
+let nativeMode=demo&&new URLSearchParams(location.search).get("canvas")==="1";
 const onNative=()=>nativeMode&&mode==="image"&&(canFile()||!!window.yhNative);
 const isLink=(g,v)=>Array.isArray(v)&&v.length===2&&typeof v[0]==="string"&&Number.isInteger(v[1])&&Object.hasOwn(g,v[0]);
 const pairUp=a=>(a||[]).map(v=>Array.isArray(v)?v:[v,String(v)]);
@@ -721,14 +721,10 @@ function describeGraph(g,isApi=false){
   return {id,name,type,fields,links};
  });
 }
-let hasFourBranches=false;
 function graphNodes(){
  if(onNative()){
   const nodes=canFile()?readCanvasDoc(offlineCanvas()):window.yhNative.scan();
-  const types=new Map(nodes.map(n=>[String(n.id),n.type]));
-  hasFourBranches=branches.every(([,a,b,id])=>types.get(String(id))==="CLIPTextEncode"&&types.get(String(id+1))==="CLIPTextEncode")
-    &&types.get("21")==="IPAdapterAdvanced"&&types.get("48")==="Wan22ImageToVideoLatent";
-  return nodes;
+  return classifyCanvas(nodes,canFile()?offlineCanvas():nodes.layout);
  }
  if(mode==="flow")return flow?describeGraph(flow,true):[];
  return describeGraph(YH.build(state(),true));
@@ -769,20 +765,141 @@ Object.assign(keyNames,{length:"帧数",shift:"采样偏移",unet_name:"扩散�
 const sampleCanvas={"id":"0674d6a4-509d-4dba-a46e-ab8e13641035","revision":0,"last_node_id":55,"last_link_id":53,"nodes":[{"id":1,"type":"Fast Groups Muter (rgthree)","pos":[0,-330],"size":[460,205],"flags":{},"order":0,"mode":0,"inputs":[],"outputs":[{"name":"OPT_CONNECTION","type":"*","links":[]}],"title":"模式选择 · 仅开启一套","properties":{"matchTitle":"^0[1-4]","matchColors":"","showNav":true,"showAllGraphs":false,"sort":"position","customSortAlphabet":"","toggleRestriction":"always one"}},{"id":2,"type":"MarkdownNote","pos":[500,-330],"size":[850,205],"flags":{},"order":1,"mode":0,"inputs":[],"outputs":[],"title":"四合一使用说明","properties":{"Node name for S&R":"MarkdownNote"},"widgets_values":["## 模式选择\n每次只启用一个分区，按需选择本机模型和输入图像。"]},{"id":3,"type":"UNETLoader","pos":[0,0],"size":[335,100],"flags":{},"order":2,"mode":0,"inputs":[],"outputs":[{"name":"MODEL","type":"MODEL","links":[1],"slot_index":0}],"title":"Anima Base v1.0","properties":{"Node name for S&R":"UNETLoader"},"widgets_values":["anima-base-v1.0.safetensors","default"]},{"id":4,"type":"CLIPLoader","pos":[0,125],"size":[335,125],"flags":{},"order":3,"mode":0,"inputs":[],"outputs":[{"name":"CLIP","type":"CLIP","links":[2,3],"slot_index":0}],"title":"Qwen 文本编码器","properties":{"Node name for S&R":"CLIPLoader"},"widgets_values":["qwen_3_06b_base.safetensors","stable_diffusion","default"]},{"id":5,"type":"VAELoader","pos":[0,275],"size":[335,85],"flags":{},"order":4,"mode":0,"inputs":[],"outputs":[{"name":"VAE","type":"VAE","links":[9],"slot_index":0}],"title":"Anima VAE","properties":{"Node name for S&R":"VAELoader"},"widgets_values":["qwen_image_vae.safetensors"]},{"id":6,"type":"Power Lora Loader (rgthree)","pos":[0,385],"size":[335,245],"flags":{},"order":5,"mode":0,"inputs":[{"name":"model","type":"MODEL","link":1},{"name":"clip","type":"CLIP","link":null}],"outputs":[{"name":"MODEL","type":"MODEL","links":[4],"slot_index":0},{"name":"CLIP","type":"CLIP","links":[],"slot_index":1}],"title":"LoRA · 按需添加","properties":{"Node name for S&R":"Power Lora Loader (rgthree)","Show Strengths":"Single Strength"},"widgets_values":[]},{"id":7,"type":"CLIPTextEncode","pos":[375,0],"size":[375,145],"flags":{},"order":6,"mode":0,"inputs":[{"name":"clip","type":"CLIP","link":2}],"outputs":[{"name":"CONDITIONING","type":"CONDITIONING","links":[5],"slot_index":0}],"title":"正面提示词","properties":{"Node name for S&R":"CLIPTextEncode"},"widgets_values":["mountains and a lake, morning mist"]},{"id":8,"type":"CLIPTextEncode","pos":[375,170],"size":[375,145],"flags":{},"order":7,"mode":0,"inputs":[{"name":"clip","type":"CLIP","link":3}],"outputs":[{"name":"CONDITIONING","type":"CONDITIONING","links":[6],"slot_index":0}],"title":"负面提示词","properties":{"Node name for S&R":"CLIPTextEncode"},"widgets_values":["low quality, blurry"]},{"id":9,"type":"EmptySD3LatentImage","pos":[375,370],"size":[375,125],"flags":{},"order":8,"mode":0,"inputs":[],"outputs":[{"name":"LATENT","type":"LATENT","links":[7],"slot_index":0}],"title":"横版 3:2 · 1632×1088 · 单张","properties":{"Node name for S&R":"EmptySD3LatentImage"},"widgets_values":[1632,1088,1]},{"id":10,"type":"KSampler","pos":[800,60],"size":[290,310],"flags":{},"order":9,"mode":0,"inputs":[{"name":"model","type":"MODEL","link":4},{"name":"positive","type":"CONDITIONING","link":5},{"name":"negative","type":"CONDITIONING","link":6},{"name":"latent_image","type":"LATENT","link":7}],"outputs":[{"name":"LATENT","type":"LATENT","links":[8],"slot_index":0}],"title":"采样器 · 单任务一张","properties":{"Node name for S&R":"KSampler"},"widgets_values":[271828,"randomize",30,4.5,"er_sde","simple",1]},{"id":11,"type":"VAEDecode","pos":[1130,60],"size":[255,80],"flags":{},"order":10,"mode":0,"inputs":[{"name":"samples","type":"LATENT","link":8},{"name":"vae","type":"VAE","link":9}],"outputs":[{"name":"IMAGE","type":"IMAGE","links":[10,11],"slot_index":0}],"title":"VAE 解码","properties":{"Node name for S&R":"VAEDecode"},"widgets_values":[]},{"id":12,"type":"PreviewImage","pos":[1130,160],"size":[255,210],"flags":{},"order":11,"mode":0,"inputs":[{"name":"images","type":"IMAGE","link":10}],"outputs":[{"name":"images","type":"IMAGE","links":[],"slot_index":0}],"title":"成图预览","properties":{"Node name for S&R":"PreviewImage"},"widgets_values":[]},{"id":13,"type":"SaveImage","pos":[1130,400],"size":[255,90],"flags":{},"order":12,"mode":0,"inputs":[{"name":"images","type":"IMAGE","link":11}],"outputs":[{"name":"images","type":"IMAGE","links":[],"slot_index":0}],"title":"保存结果","properties":{"Node name for S&R":"SaveImage"},"widgets_values":["HuiXing/01_Text"]},{"id":14,"type":"MarkdownNote","pos":[375,525],"size":[375,100],"flags":{},"order":13,"mode":0,"inputs":[],"outputs":[],"title":"说明","properties":{"Node name for S&R":"MarkdownNote"},"widgets_values":["选择已安装的模型文件后再运行。"]},{"id":15,"type":"CheckpointLoaderSimple","pos":[1600,0],"size":[335,100],"flags":{},"order":14,"mode":2,"inputs":[],"outputs":[{"name":"MODEL","type":"MODEL","links":[12],"slot_index":0},{"name":"CLIP","type":"CLIP","links":[13,14],"slot_index":1},{"name":"VAE","type":"VAE","links":[24],"slot_index":2}],"title":"WAI Illustrious SDXL","properties":{"Node name for S&R":"CheckpointLoaderSimple"},"widgets_values":["waiIllustriousSDXL_v170.safetensors"]},{"id":16,"type":"Power Lora Loader (rgthree)","pos":[1600,125],"size":[335,140],"flags":{},"order":15,"mode":2,"inputs":[{"name":"model","type":"MODEL","link":12},{"name":"clip","type":"CLIP","link":null}],"outputs":[{"name":"MODEL","type":"MODEL","links":[15],"slot_index":0},{"name":"CLIP","type":"CLIP","links":[],"slot_index":1}],"title":"LoRA · 仅 SDXL 兼容","properties":{"Node name for S&R":"Power Lora Loader (rgthree)","Show Strengths":"Single Strength"},"widgets_values":[]},{"id":17,"type":"LoadImage","pos":[1600,290],"size":[335,240],"flags":{},"order":16,"mode":2,"inputs":[],"outputs":[{"name":"IMAGE","type":"IMAGE","links":[18],"slot_index":0},{"name":"MASK","type":"MASK","links":[],"slot_index":1}],"title":"上传角色参考图","properties":{"Node name for S&R":"LoadImage"},"widgets_values":["example.png","image"]},{"id":18,"type":"CLIPTextEncode","pos":[1975,0],"size":[375,145],"flags":{},"order":17,"mode":2,"inputs":[{"name":"clip","type":"CLIP","link":13}],"outputs":[{"name":"CONDITIONING","type":"CONDITIONING","links":[20],"slot_index":0}],"title":"正面提示词","properties":{"Node name for S&R":"CLIPTextEncode"},"widgets_values":["portrait in soft light, different pose"]},{"id":19,"type":"CLIPTextEncode","pos":[1975,170],"size":[375,145],"flags":{},"order":18,"mode":2,"inputs":[{"name":"clip","type":"CLIP","link":14}],"outputs":[{"name":"CONDITIONING","type":"CONDITIONING","links":[21],"slot_index":0}],"title":"负面提示词","properties":{"Node name for S&R":"CLIPTextEncode"},"widgets_values":["low quality, blurry"]},{"id":20,"type":"IPAdapterUnifiedLoader","pos":[1975,340],"size":[375,105],"flags":{},"order":19,"mode":2,"inputs":[{"name":"model","type":"MODEL","link":15},{"name":"ipadapter","type":"IPADAPTER","link":null}],"outputs":[{"name":"model","type":"MODEL","links":[16],"slot_index":0},{"name":"ipadapter","type":"IPADAPTER","links":[17],"slot_index":1}],"title":"IP-Adapter PLUS SDXL","properties":{"Node name for S&R":"IPAdapterUnifiedLoader"},"widgets_values":["PLUS (high strength)"]},{"id":21,"type":"IPAdapterAdvanced","pos":[1975,475],"size":[375,245],"flags":{},"order":20,"mode":2,"inputs":[{"name":"model","type":"MODEL","link":16},{"name":"ipadapter","type":"IPADAPTER","link":17},{"name":"image","type":"IMAGE","link":18},{"name":"image_negative","type":"IMAGE","link":null},{"name":"attn_mask","type":"MASK","link":null},{"name":"clip_vision","type":"CLIP_VISION","link":null}],"outputs":[{"name":"MODEL","type":"MODEL","links":[19],"slot_index":0}],"title":"参考角色外观 · 新动作场景","properties":{"Node name for S&R":"IPAdapterAdvanced"},"widgets_values":[0.8,"linear","concat",0,0.9,"V only"]},{"id":22,"type":"EmptyLatentImage","pos":[2400,420],"size":[290,125],"flags":{},"order":21,"mode":2,"inputs":[],"outputs":[{"name":"LATENT","type":"LATENT","links":[22],"slot_index":0}],"title":"全新潜空间 · 非重绘","properties":{"Node name for S&R":"EmptyLatentImage"},"widgets_values":[1536,1024,1]},{"id":23,"type":"KSampler","pos":[2400,60],"size":[290,310],"flags":{},"order":22,"mode":2,"inputs":[{"name":"model","type":"MODEL","link":19},{"name":"positive","type":"CONDITIONING","link":20},{"name":"negative","type":"CONDITIONING","link":21},{"name":"latent_image","type":"LATENT","link":22}],"outputs":[{"name":"LATENT","type":"LATENT","links":[23],"slot_index":0}],"title":"采样器 · 单任务一张","properties":{"Node name for S&R":"KSampler"},"widgets_values":[271828,"randomize",26,6,"dpmpp_2m","karras",1]},{"id":24,"type":"VAEDecode","pos":[2730,60],"size":[255,80],"flags":{},"order":23,"mode":2,"inputs":[{"name":"samples","type":"LATENT","link":23},{"name":"vae","type":"VAE","link":24}],"outputs":[{"name":"IMAGE","type":"IMAGE","links":[25,26],"slot_index":0}],"title":"VAE 解码","properties":{"Node name for S&R":"VAEDecode"},"widgets_values":[]},{"id":25,"type":"PreviewImage","pos":[2730,160],"size":[255,210],"flags":{},"order":24,"mode":2,"inputs":[{"name":"images","type":"IMAGE","link":25}],"outputs":[{"name":"images","type":"IMAGE","links":[],"slot_index":0}],"title":"成图预览","properties":{"Node name for S&R":"PreviewImage"},"widgets_values":[]},{"id":26,"type":"SaveImage","pos":[2730,400],"size":[255,90],"flags":{},"order":25,"mode":2,"inputs":[{"name":"images","type":"IMAGE","link":26}],"outputs":[{"name":"images","type":"IMAGE","links":[],"slot_index":0}],"title":"保存结果","properties":{"Node name for S&R":"SaveImage"},"widgets_values":["HuiXing/02_Reference"]},{"id":27,"type":"MarkdownNote","pos":[1600,555],"size":[335,200],"flags":{},"order":26,"mode":2,"inputs":[],"outputs":[],"title":"所需模型","properties":{"Node name for S&R":"MarkdownNote"},"widgets_values":["**安装后启用本组**\n- models/ipadapter/ip-adapter-plus_sdxl_vit-h.safetensors\n- models/clip_vision/CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors\n不要把 Anima LoRA 混入 SDXL。"]},{"id":28,"type":"UNETLoader","pos":[0,1150],"size":[335,100],"flags":{},"order":27,"mode":2,"inputs":[],"outputs":[{"name":"MODEL","type":"MODEL","links":[27],"slot_index":0}],"title":"Anima Base v1.0","properties":{"Node name for S&R":"UNETLoader"},"widgets_values":["anima-base-v1.0.safetensors","default"]},{"id":29,"type":"CLIPLoader","pos":[0,1275],"size":[335,125],"flags":{},"order":28,"mode":2,"inputs":[],"outputs":[{"name":"CLIP","type":"CLIP","links":[28,29],"slot_index":0}],"title":"Qwen 文本编码器","properties":{"Node name for S&R":"CLIPLoader"},"widgets_values":["qwen_3_06b_base.safetensors","stable_diffusion","default"]},{"id":30,"type":"VAELoader","pos":[0,1425],"size":[335,85],"flags":{},"order":29,"mode":2,"inputs":[],"outputs":[{"name":"VAE","type":"VAE","links":[32,38],"slot_index":0}],"title":"Anima VAE","properties":{"Node name for S&R":"VAELoader"},"widgets_values":["qwen_image_vae.safetensors"]},{"id":31,"type":"Power Lora Loader (rgthree)","pos":[0,1535],"size":[335,245],"flags":{},"order":30,"mode":2,"inputs":[{"name":"model","type":"MODEL","link":27},{"name":"clip","type":"CLIP","link":null}],"outputs":[{"name":"MODEL","type":"MODEL","links":[33],"slot_index":0},{"name":"CLIP","type":"CLIP","links":[],"slot_index":1}],"title":"LoRA · 按需添加","properties":{"Node name for S&R":"Power Lora Loader (rgthree)","Show Strengths":"Single Strength"},"widgets_values":[]},{"id":32,"type":"CLIPTextEncode","pos":[375,1150],"size":[375,145],"flags":{},"order":31,"mode":2,"inputs":[{"name":"clip","type":"CLIP","link":28}],"outputs":[{"name":"CONDITIONING","type":"CONDITIONING","links":[34],"slot_index":0}],"title":"正面提示词","properties":{"Node name for S&R":"CLIPTextEncode"},"widgets_values":["watercolor landscape, detailed illustration"]},{"id":33,"type":"CLIPTextEncode","pos":[375,1320],"size":[375,145],"flags":{},"order":32,"mode":2,"inputs":[{"name":"clip","type":"CLIP","link":29}],"outputs":[{"name":"CONDITIONING","type":"CONDITIONING","links":[35],"slot_index":0}],"title":"负面提示词","properties":{"Node name for S&R":"CLIPTextEncode"},"widgets_values":["low quality, blurry"]},{"id":34,"type":"LoadImage","pos":[375,1500],"size":[375,245],"flags":{},"order":33,"mode":2,"inputs":[],"outputs":[{"name":"IMAGE","type":"IMAGE","links":[30],"slot_index":0},{"name":"MASK","type":"MASK","links":[],"slot_index":1}],"title":"上传待重绘图片","properties":{"Node name for S&R":"LoadImage"},"widgets_values":["example.png","image"]},{"id":35,"type":"ImageScale","pos":[800,1580],"size":[290,145],"flags":{},"order":34,"mode":2,"inputs":[{"name":"image","type":"IMAGE","link":30}],"outputs":[{"name":"IMAGE","type":"IMAGE","links":[31],"slot_index":0}],"title":"适配 1632×1088","properties":{"Node name for S&R":"ImageScale"},"widgets_values":["lanczos",1632,1088,"disabled"]},{"id":36,"type":"VAEEncode","pos":[800,1750],"size":[290,90],"flags":{},"order":35,"mode":2,"inputs":[{"name":"pixels","type":"IMAGE","link":31},{"name":"vae","type":"VAE","link":32}],"outputs":[{"name":"LATENT","type":"LATENT","links":[36],"slot_index":0}],"title":"原图转潜空间","properties":{"Node name for S&R":"VAEEncode"},"widgets_values":[]},{"id":37,"type":"KSampler","pos":[800,1210],"size":[290,310],"flags":{},"order":36,"mode":2,"inputs":[{"name":"model","type":"MODEL","link":33},{"name":"positive","type":"CONDITIONING","link":34},{"name":"negative","type":"CONDITIONING","link":35},{"name":"latent_image","type":"LATENT","link":36}],"outputs":[{"name":"LATENT","type":"LATENT","links":[37],"slot_index":0}],"title":"采样器 · 单任务一张","properties":{"Node name for S&R":"KSampler"},"widgets_values":[271828,"randomize",30,4.5,"er_sde","simple",0.48]},{"id":38,"type":"VAEDecode","pos":[1130,1210],"size":[255,80],"flags":{},"order":37,"mode":2,"inputs":[{"name":"samples","type":"LATENT","link":37},{"name":"vae","type":"VAE","link":38}],"outputs":[{"name":"IMAGE","type":"IMAGE","links":[39,40],"slot_index":0}],"title":"VAE 解码","properties":{"Node name for S&R":"VAEDecode"},"widgets_values":[]},{"id":39,"type":"PreviewImage","pos":[1130,1310],"size":[255,210],"flags":{},"order":38,"mode":2,"inputs":[{"name":"images","type":"IMAGE","link":39}],"outputs":[{"name":"images","type":"IMAGE","links":[],"slot_index":0}],"title":"成图预览","properties":{"Node name for S&R":"PreviewImage"},"widgets_values":[]},{"id":40,"type":"SaveImage","pos":[1130,1550],"size":[255,90],"flags":{},"order":39,"mode":2,"inputs":[{"name":"images","type":"IMAGE","link":40}],"outputs":[{"name":"images","type":"IMAGE","links":[],"slot_index":0}],"title":"保存结果","properties":{"Node name for S&R":"SaveImage"},"widgets_values":["HuiXing/03_Img2Img"]},{"id":41,"type":"MarkdownNote","pos":[375,1780],"size":[375,120],"flags":{},"order":40,"mode":2,"inputs":[],"outputs":[],"title":"重绘说明","properties":{"Node name for S&R":"MarkdownNote"},"widgets_values":["起始降噪 0.48，越低越保留原图。源图不是 3:2 时可改宽高或选择居中裁切。"]},{"id":42,"type":"UnetLoaderGGUF","pos":[1600,1150],"size":[335,95],"flags":{},"order":41,"mode":2,"inputs":[],"outputs":[{"name":"MODEL","type":"MODEL","links":[45],"slot_index":0}],"title":"Wan2.2 5B Q4_K_M","properties":{"Node name for S&R":"UnetLoaderGGUF"},"widgets_values":["Wan2.2-TI2V-5B-Q4_K_M.gguf"]},{"id":43,"type":"CLIPLoaderGGUF","pos":[1600,1270],"size":[335,105],"flags":{},"order":42,"mode":2,"inputs":[],"outputs":[{"name":"CLIP","type":"CLIP","links":[41,42],"slot_index":0}],"title":"UMT5 XXL Q4_K_M","properties":{"Node name for S&R":"CLIPLoaderGGUF"},"widgets_values":["umt5-xxl-encoder-Q4_K_M.gguf","wan"]},{"id":44,"type":"VAELoader","pos":[1600,1400],"size":[335,90],"flags":{},"order":43,"mode":2,"inputs":[],"outputs":[{"name":"VAE","type":"VAE","links":[43,51],"slot_index":0}],"title":"Wan2.2 VAE","properties":{"Node name for S&R":"VAELoader"},"widgets_values":["wan2.2_vae.safetensors"]},{"id":45,"type":"LoadImage","pos":[1600,1515],"size":[335,230],"flags":{},"order":44,"mode":2,"inputs":[],"outputs":[{"name":"IMAGE","type":"IMAGE","links":[44],"slot_index":0},{"name":"MASK","type":"MASK","links":[],"slot_index":1}],"title":"上传首帧插画","properties":{"Node name for S&R":"LoadImage"},"widgets_values":["example.png","image"]},{"id":46,"type":"CLIPTextEncode","pos":[1975,1150],"size":[375,145],"flags":{},"order":45,"mode":2,"inputs":[{"name":"clip","type":"CLIP","link":41}],"outputs":[{"name":"CONDITIONING","type":"CONDITIONING","links":[47],"slot_index":0}],"title":"正面提示词","properties":{"Node name for S&R":"CLIPTextEncode"},"widgets_values":["clouds drifting slowly across the sky"]},{"id":47,"type":"CLIPTextEncode","pos":[1975,1320],"size":[375,145],"flags":{},"order":46,"mode":2,"inputs":[{"name":"clip","type":"CLIP","link":42}],"outputs":[{"name":"CONDITIONING","type":"CONDITIONING","links":[48],"slot_index":0}],"title":"负面提示词","properties":{"Node name for S&R":"CLIPTextEncode"},"widgets_values":["low quality, blurry"]},{"id":48,"type":"Wan22ImageToVideoLatent","pos":[1975,1515],"size":[375,175],"flags":{},"order":47,"mode":2,"inputs":[{"name":"vae","type":"VAE","link":43},{"name":"start_image","type":"IMAGE","link":44}],"outputs":[{"name":"LATENT","type":"LATENT","links":[49],"slot_index":0}],"title":"768×512 · 121 帧 · 5 秒","properties":{"Node name for S&R":"Wan22ImageToVideoLatent"},"widgets_values":[768,512,121,1]},{"id":49,"type":"ModelSamplingSD3","pos":[2400,1150],"size":[290,90],"flags":{},"order":48,"mode":2,"inputs":[{"name":"model","type":"MODEL","link":45}],"outputs":[{"name":"MODEL","type":"MODEL","links":[46],"slot_index":0}],"title":"Wan2.2 shift 8","properties":{"Node name for S&R":"ModelSamplingSD3"},"widgets_values":[8]},{"id":50,"type":"KSampler","pos":[2400,1270],"size":[290,310],"flags":{},"order":49,"mode":2,"inputs":[{"name":"model","type":"MODEL","link":46},{"name":"positive","type":"CONDITIONING","link":47},{"name":"negative","type":"CONDITIONING","link":48},{"name":"latent_image","type":"LATENT","link":49}],"outputs":[{"name":"LATENT","type":"LATENT","links":[50],"slot_index":0}],"title":"采样器 · 单任务一张","properties":{"Node name for S&R":"KSampler"},"widgets_values":[271828,"randomize",20,5,"uni_pc","simple",1]},{"id":51,"type":"VAEDecode","pos":[2730,1230],"size":[255,90],"flags":{},"order":50,"mode":2,"inputs":[{"name":"samples","type":"LATENT","link":50},{"name":"vae","type":"VAE","link":51}],"outputs":[{"name":"IMAGE","type":"IMAGE","links":[52],"slot_index":0}],"title":"解码视频帧","properties":{"Node name for S&R":"VAEDecode"},"widgets_values":[]},{"id":52,"type":"CreateVideo","pos":[2730,1350],"size":[255,100],"flags":{},"order":51,"mode":2,"inputs":[{"name":"images","type":"IMAGE","link":52},{"name":"audio","type":"AUDIO","link":null}],"outputs":[{"name":"VIDEO","type":"VIDEO","links":[53],"slot_index":0}],"title":"24 FPS","properties":{"Node name for S&R":"CreateVideo"},"widgets_values":[24]},{"id":53,"type":"SaveVideo","pos":[2730,1480],"size":[255,100],"flags":{},"order":52,"mode":2,"inputs":[{"name":"video","type":"VIDEO","link":53}],"outputs":[{"name":"video","type":"VIDEO","links":[],"slot_index":0}],"title":"保存视频 MP4","properties":{"Node name for S&R":"SaveVideo"},"widgets_values":["HuiXing/04_Wan2_2","auto","auto"]},{"id":54,"type":"MarkdownNote","pos":[1600,1775],"size":[335,205],"flags":{},"order":53,"mode":2,"inputs":[],"outputs":[],"title":"所需模型","properties":{"Node name for S&R":"MarkdownNote"},"widgets_values":["**安装后启用本组**\n- models/unet/Wan2.2-TI2V-5B-Q4_K_M.gguf\n- models/text_encoders/umt5-xxl-encoder-Q4_K_M.gguf\n- models/vae/wan2.2_vae.safetensors\n请先安装 GGUF 节点。"]},{"id":55,"type":"MarkdownNote","pos":[1975,1725],"size":[375,130],"flags":{},"order":54,"mode":2,"inputs":[],"outputs":[],"title":"视频帧数与时长","properties":{"Node name for S&R":"MarkdownNote"},"widgets_values":["5 秒 = 121 帧、24 fps；10 秒改 241 帧。使用 768×512 先生成，可以再放大为 1632×1088。"]}],"links":[[1,3,0,6,0,"MODEL"],[2,4,0,7,0,"CLIP"],[3,4,0,8,0,"CLIP"],[4,6,0,10,0,"MODEL"],[5,7,0,10,1,"CONDITIONING"],[6,8,0,10,2,"CONDITIONING"],[7,9,0,10,3,"LATENT"],[8,10,0,11,0,"LATENT"],[9,5,0,11,1,"VAE"],[10,11,0,12,0,"IMAGE"],[11,11,0,13,0,"IMAGE"],[12,15,0,16,0,"MODEL"],[13,15,1,18,0,"CLIP"],[14,15,1,19,0,"CLIP"],[15,16,0,20,0,"MODEL"],[16,20,0,21,0,"MODEL"],[17,20,1,21,1,"IPADAPTER"],[18,17,0,21,2,"IMAGE"],[19,21,0,23,0,"MODEL"],[20,18,0,23,1,"CONDITIONING"],[21,19,0,23,2,"CONDITIONING"],[22,22,0,23,3,"LATENT"],[23,23,0,24,0,"LATENT"],[24,15,2,24,1,"VAE"],[25,24,0,25,0,"IMAGE"],[26,24,0,26,0,"IMAGE"],[27,28,0,31,0,"MODEL"],[28,29,0,32,0,"CLIP"],[29,29,0,33,0,"CLIP"],[30,34,0,35,0,"IMAGE"],[31,35,0,36,0,"IMAGE"],[32,30,0,36,1,"VAE"],[33,31,0,37,0,"MODEL"],[34,32,0,37,1,"CONDITIONING"],[35,33,0,37,2,"CONDITIONING"],[36,36,0,37,3,"LATENT"],[37,37,0,38,0,"LATENT"],[38,30,0,38,1,"VAE"],[39,38,0,39,0,"IMAGE"],[40,38,0,40,0,"IMAGE"],[41,43,0,46,0,"CLIP"],[42,43,0,47,0,"CLIP"],[43,44,0,48,0,"VAE"],[44,45,0,48,1,"IMAGE"],[45,42,0,49,0,"MODEL"],[46,49,0,50,0,"MODEL"],[47,46,0,50,1,"CONDITIONING"],[48,47,0,50,2,"CONDITIONING"],[49,48,0,50,3,"LATENT"],[50,50,0,51,0,"LATENT"],[51,44,0,51,1,"VAE"],[52,51,0,52,0,"IMAGE"],[53,52,0,53,0,"VIDEO"]],"groups":[{"id":1,"title":"01 | 文生图 · Anima","bounding":[-30,-56,1530,1070],"color":"#478a72","font_size":28,"flags":{}},{"id":2,"title":"02 | 角色参考 · SDXL","bounding":[1570,-56,1530,1070],"color":"#7357a6","font_size":28,"flags":{}},{"id":3,"title":"03 | 图生图 · Anima","bounding":[-30,1094,1530,1070],"color":"#2e84a7","font_size":28,"flags":{}},{"id":4,"title":"04 | 图生视频 · Wan2.2 5B GGUF","bounding":[1570,1094,1530,1070],"color":"#b07843","font_size":28,"flags":{}}],"config":{},"extra":{"ds":{"scale":0.34,"offset":[45,360]}},"version":0.4};
 let canvasDoc=null,canvasLabel="四合一工作流 · 示例副本",quickTarget=null,quickTab="quick";
 const canFile=()=>demo&&!framed;
-let branchIndex=0;
-const branches=[["文生图",3,14,7],["角色参考",15,27,18],["图生图",28,41,32],["视频",42,55,46]];
+let canvasToken=null,activeGroups=[],branchIndex=-1,activeSet=null;
+const localTabs=[],savedModes=new Map();
+let localId=0,localSerial=0;
 function offlineCanvas(){
- if(!canvasDoc)canvasDoc=structuredClone(sampleCanvas);
+ if(!canvasDoc){
+  canvasDoc=structuredClone(sampleCanvas);
+  localTabs.push({id:0,doc:canvasDoc,name:canvasLabel});
+ }
  return canvasDoc;
 }
-function fourMode(){return onNative()&&hasFourBranches}
+function openCopy(tab){
+ if(boardOpen)closeBoard();
+ canvasDoc=tab.doc;canvasLabel=tab.name;localId=tab.id;
+ nativeMode=true;quickTab="quick";switchMode("image");
+}
+function graphGroups(doc){
+ const nodes=doc?.nodes||[];
+ const controls=nodes.filter(n=>n.type==="Fast Groups Muter (rgthree)"&&n.properties?.toggleRestriction==="always one");
+ if(controls.length!==1||controls[0].properties?.matchColors)return [];
+ // Only allow simple numeric group selectors, never evaluate workflow regexes.
+ const match=/^\^0\[(\d)-(\d)\]$/.exec(controls[0].properties.matchTitle||"");
+ if(!match)return [];
+ const groups=[],seen=new Set();
+ for(const group of doc.groups||[]){
+  const index=/^0(\d)(?!\d)/.exec(group.title||"");
+  if(!index||index[1]<match[1]||index[1]>match[2])continue;
+  const [left,top,width,height]=group.bounding||[];
+  if(![left,top,width,height].every(Number.isFinite))return [];
+  const members=nodes.filter(n=>{
+   if(n===controls[0])return false;
+   const x=(n.pos?.[0]??NaN)+(n.size?.[0]||0)/2,y=(n.pos?.[1]??NaN)+(n.size?.[1]||0)/2;
+   return x>=left&&x<left+width&&y>=top&&y<top+height;
+  });
+  if(!members.length)continue;
+  const ids=new Set(members.map(n=>String(n.id)));
+  for(const id of ids){if(seen.has(id))return [];seen.add(id)}
+  const label=group.title.replace(/^0\d\s*[|/·-]?\s*/,"").split("·")[0].trim();
+  const enabled=members.some(n=>!/^(MarkdownNote|Note|Reroute)$/.test(n.type)&&n.mode!==2);
+  groups.push({label:label||group.title,title:group.title,ids,enabled});
+ }
+ return groups.length>=2?groups.sort((a,b)=>a.title.localeCompare(b.title)):[];
+}
+function classifyCanvas(nodes,doc){
+ activeGroups=graphGroups(doc);
+ const enabled=activeGroups.filter(g=>g.enabled);
+ branchIndex=enabled.length===1?activeGroups.indexOf(enabled[0]):-1;
+ activeSet=null;
+ if(branchIndex<0)return nodes;
+ const targets=activeGroups[branchIndex].ids;
+ const grouped=new Set(activeGroups.flatMap(g=>Array.from(g.ids)));
+ const byId=new Map(nodes.map(n=>[n.id,n]));
+ activeSet=new Set();
+ function visit(id){
+  if(activeSet.has(id)||!byId.has(id))return;
+  activeSet.add(id);
+  for(const link of byId.get(id).links)visit(link.from);
+ }
+ for(const id of targets)visit(id);
+ for(const n of nodes){
+  if(!grouped.has(n.id)&&/^(SaveImage|SaveVideo|PreviewImage|SaveAnimatedWEBP)$/.test(n.type)&&
+     !doc.nodes.some(m=>String(m.id)===n.id&&m.mode===2))visit(n.id);
+ }
+ for(const n of nodes)if(n.id.includes("/")&&activeSet.has(n.id.split("/")[0]))activeSet.add(n.id);
+ return nodes;
+}
+function fourMode(){return onNative()&&activeGroups.length===4}
 function branchNodes(nodes){
- if(!fourMode())return nodes;
- const [,first,last]=branches[branchIndex];
- return nodes.filter(n=>Number(n.id)>=first&&Number(n.id)<=last);
+ return onNative()&&activeSet?nodes.filter(n=>activeSet.has(n.id)):nodes;
+}
+function branchModeName(){
+ const label=activeGroups[branchIndex]?.label||"";
+ return /视频/.test(label)?"video":/角色参考/.test(label)?"ref":/图生图|修复/.test(label)?"img":/文生图/.test(label)?"image":"flow";
 }
 function switchBranch(i){
- branchIndex=i;quickTab="quick";render(true);motion.enter($("form"));
+ if(!onNative()||i===branchIndex||!activeGroups[i])return;
+ guarded(()=>{
+  const graph=canFile()?offlineCanvas():window.yhNative.snapshot();
+  const rows=new Map(graph.nodes.map(n=>[String(n.id),n]));
+  const scope=canFile()?"file"+localId:canvasToken.key;
+  const updates=[],remember=[];
+  for(const [k,g] of activeGroups.entries()){
+   const key=scope+"|"+g.title,prior=savedModes.get(key);
+   if(g.enabled&&k!==i)remember.push([key,new Map([...g.ids].map(id=>[id,rows.get(id)?.mode??0]))]);
+   for(const id of g.ids){
+    const node=rows.get(id);if(!node)throw Error("画布已更新，请重新读取");
+    const mode=k===i?(g.enabled?node.mode??0:prior?.get(id)??0):2;
+    if(mode!==(node.mode??0))updates.push([id,mode]);
+   }
+  }
+  if(canFile())for(const [id,mode] of updates)rows.get(id).mode=mode;
+  else window.yhNative.changeModes(canvasToken,updates);
+  for(const [key,values] of remember)savedModes.set(key,values);
+  quickTab="quick";render(true);motion.enter($("form"));
+ });
+}
+function sourceBar(wrap,all){
+ if(!onNative())return;
+ if(canFile()){
+  const select=el("select","hxFiles");
+  select.setAttribute("aria-label","切换工作流副本");
+  for(const tab of localTabs)select.add(new Option(tab.name,String(tab.id),false,tab.id===localId));
+  select.onchange=()=>openCopy(localTabs.find(t=>String(t.id)===select.value));
+  wrap.append(row(select,button("导入画布",()=>pick(".json",acceptJSON),"outline","up")));
+  wrap.append(hint("本页模拟画布，可切换已导入的 JSON。修改后请导出，刷新会清空本页副本。"));
+ }else{
+  canvasToken=all.stamp||null;
+  window.yhNative.bind?.(canvasToken);
+  const name=canvasToken?.name||all.find(n=>n.type==="KSampler")?.name||all[0]?.name||"当前工作流";
+  const caption=el("b","hxCanvasName",name);caption.title=name;
+  wrap.append(box("line hxSource",el("span","tag","跟随画布"),caption,space(),button("重读",()=>syncCanvas(true),"link","refresh","重新读取当前工作流")));
+ }
+ if(activeGroups.length){
+  wrap.append(box("branch-row hxBranches",...activeGroups.map((g,i)=>{
+   const b=button(g.label,()=>switchBranch(i),g.enabled?"active":"","",g.title);
+   b.setAttribute("aria-pressed",String(g.enabled));return b;
+  })),hint(branchIndex<0?"请选一个要运行的分区。":canFile()?"切换会更新副本中的分组开关。":"切换会同步修改原画布的分组开关。"));
+ }
+}
+function syncCanvas(force=false){
+ const api=window.yhNative;
+ if(!api||canFile()||!api.stamp)return;
+ const next=api.stamp(),changed=canvasToken?.key!==next.key;
+ if(!force&&!changed){
+  if(!onNative())return;
+  if(canvasToken.shape===next.shape&&canvasToken.values===next.values)return;
+  if(canvasToken.shape===next.shape&&($("dialog").open||boardOpen||document.activeElement?.matches?.("input,textarea,select,[contenteditable]")))return;
+ }
+ if(changed||force){
+  if(changed)savedModes.clear();
+  canvasToken=next;
+  nativeMode=true;mode="image";quickTab="quick";notice();
+ }
+ if(boardOpen)closeBoard();
+ if($("dialog").open&&/绑定提示词|粘贴到|选择节点/.test($("dhead").firstChild.textContent))closeModal();
+ render(force||changed);
 }
 function readCanvasDoc(doc){
  const out=[];
@@ -801,12 +918,16 @@ function readCanvasDoc(doc){
    const placeholders=type==="CheckpointLoaderSimple"?[""]:type==="LoraLoader"?["",1,1]:type==="LoraLoaderModelOnly"?["",1]:[];
    const values=!n.widgets_values||(Array.isArray(n.widgets_values)&&!n.widgets_values.length)?placeholders:n.widgets_values;
    for(const [idx,v] of Object.entries(values)){
-    const key=Array.isArray(values)?known[idx]||"控件 "+(Number(idx)+1):idx;
+    const key=Array.isArray(values)?known[idx]||Object.keys(n.widgets_values_named||{})[idx]||"控件 "+(Number(idx)+1):idx;
     if(linked.has(key))continue;
     const opts=key==="control_after_generate"?["fixed","increment","decrement","randomize"]:options(type,key);
     const meta={large:typeof v==="string"&&(/text|string_a|string_b/.test(key)||v.length>60),choices:pairUp(opts)};
     if(["width","height","steps","batch_size","seed","noise_seed"].includes(key))Object.assign(meta,{min:key.includes("seed")?0:1,step:1});
     const field=prop(values,idx,key,keyNames[key]||key,meta);
+    if(n.widgets_values_named&&Object.hasOwn(n.widgets_values_named,key)){
+     const write=field.save.bind(field);
+     field.save=v=>{write(v);n.widgets_values_named[key]=v};
+    }
     if(values===placeholders)field.save=function(v){values[idx]=this.value=v;n.widgets_values=values};
     fields.push(field);
    }
@@ -828,7 +949,9 @@ function loadCanvasFile(doc,name){
  if(!doc.nodes.length||doc.nodes.some(n=>!n||typeof n.type!=="string"||n.id==null))throw Error("未找到有效画布节点");
  const scanned=readCanvasDoc(doc);
  if(new Set(scanned.map(n=>n.id)).size!==scanned.length)throw Error("工作流有重复的节点编号");
- canvasDoc=doc;canvasLabel=name;nativeMode=true;quickTab="quick";switchMode("image");toast("已载入画布副本，修改后请导出 JSON");
+ offlineCanvas();
+ const tab={id:++localSerial,doc,name};
+ localTabs.push(tab);openCopy(tab);toast("已载入画布副本，修改后请导出 JSON");
 }
 const findField=(n,k)=>n?.fields.find(f=>f.key===k&&!f.nativeOnly&&!f.absent);
 function detectPrompts(nodes){
@@ -862,7 +985,8 @@ function detectPrompts(nodes){
  return {options,roles};
 }
 function quickOptions(nodes){
- const signature=JSON.stringify(nodes.map(n=>[n.id,n.type,n.links.map(l=>[l.name,l.from]),n.fields.map(f=>f.key)]));
+ const scope=onNative()?(canFile()?canvasDoc?.id||canvasLabel:canvasToken?.name||"canvas"):flowName;
+ const signature=JSON.stringify([scope,nodes.map(n=>[n.id,n.type,n.links.map(l=>[l.name,l.from]),n.fields.map(f=>f.key)])]);
  let hash=2166136261;for(let i=0;i<signature.length;i++)hash=Math.imul(hash^signature.charCodeAt(i),16777619);
  const key=storage+"-bindings-"+(hash>>>0),config=readSaved(key,{fields:{},pins:[]});
  function keep(){try{localStorage.setItem(key,JSON.stringify(config))}catch{toast("绑定无法保存到浏览器")}}
@@ -931,9 +1055,11 @@ function quickGroup(nodes,bindings){
  }
  for(const n of models)wrap.append(group(n,findField(n,"unet_name")?"扩散模型":"基础模型",["ckpt_name","unet_name","weight_dtype"]));
  const promptHeader=row(title("提示词"),space(),chosen.style&&chosen.positive&&button("整组存档",()=>book("pair"),"link","history"),trigger);
+ if(Object.keys(chosen).length||bindings.options.length&&(!activeGroups.length||nodes.some(n=>/TextEncode|Prompt|StringConcatenate/i.test(n.type)))){
  wrap.append(promptHeader);
  if(!chosen.positive||!chosen.negative||Object.values(bindings.roles).some(x=>x.length>1))wrap.append(hint("未绑定的提示词会保留原值，可按节点编号手动选择。"));
  for(const k of ["style","positive","negative"])if(chosen[k])wrap.append(prompts(k,promptTypes[k]+" · #"+chosen[k].n.id,chosen[k]));
+ }
  for(const n of adapters){
   const l=findField(n,"lora_name"),name=String(l.value||""),status=n.fields.find(f=>f.label==="节点状态");
   const tile=button("",()=>showCover("loras",name),"qb-cover","","查看 LoRA 图册");if(name)tile.append(cover("loras",name));else tile.hidden=true;
@@ -947,6 +1073,46 @@ function quickGroup(nodes,bindings){
  for(const [i,n] of samplers.entries())steps.append(group(n,"采样参数"+(samplers.length>1?" · "+(i+1):""),["seed","noise_seed","control_after_generate","steps","cfg","guidance","sampler_name","scheduler","denoise","start_at_step","end_at_step"]));
  for(const n of nodes)if(findField(n,"filename_prefix"))steps.append(group(n,"输出",["filename_prefix"]));
  if(steps.childElementCount)wrap.append(details("尺寸、采样与输出",steps));
+ const extras=box("ng-stack");
+ let extraCount=0;
+ for(const n of nodes){
+  if(["MarkdownNote","Note","Fast Groups Muter (rgthree)"].includes(n.type))continue;
+  const available=n.fields.filter(f=>!shown.has(f)&&!f.nativeOnly&&!f.absent&&f.key&&!f.key.startsWith("$")&&!["节点标题","节点状态"].includes(f.label)&&!Object.values(chosen).some(o=>o.f===f));
+  if(n.type==="LoadImage"){
+   const f=available.find(f=>f.key==="image");
+   if(f){
+    const section=group(n,n.name,["image"]);
+    if(!f.file&&!demo)section.append(button("上传图片",()=>pick("image/*",async file=>{
+     const target=window.yhNative?.stamp?.().key;
+     const result=await upload(file);
+     if(!onNative()||target!==window.yhNative?.stamp?.().key)throw Error("画布已切换，未修改输入图片");
+     f.save(result.image);render();
+    }),"outline","up"));
+    if(/遮罩|蒙版/.test(n.name)&&n.focus)section.append(button("到原画布绘制遮罩",()=>guarded(n.focus),"link"));
+    wrap.append(section);
+   }
+  }
+  const loras=available.filter(f=>f.value&&typeof f.value==="object"&&typeof f.value.lora==="string");
+  if(loras.length){
+   const rows=box("ng-stack");
+   for(const f of loras){
+    shown.add(f);
+    const prop=(key,label)=>({label,value:f.value[key],save(value){f.save({...f.value,[key]:value});this.value=f.value[key]}});
+    const name=f.value.lora;
+    const controls=row(editOne(prop("on","启用"),()=>render(),n.focus),editOne(prop("strength","强度"),()=>{},n.focus));
+    if(typeof f.value.strengthTwo==="number")controls.append(editOne(prop("strengthTwo","CLIP"),()=>{},n.focus));
+    rows.append(box("qb-group",button(clean(name),()=>showCover("loras",name),"link clip"),controls));
+   }
+   wrap.append(details(n.name+" · "+loras.filter(f=>f.value.on).length+" / "+loras.length,rows));
+  }
+  const rest=available.filter(f=>!shown.has(f)&&f.value!=null&&typeof f.value!=="object"&&f.value!==undefined);
+  if(!rest.length||bindings.config.pins.includes(n.id))continue;
+  const keys=rest.map(f=>f.key);
+  const section=group(n,n.name,keys);
+  if(["ImageScaleBy","ImageUpscaleWithModel","UpscaleModelLoader","ImageSharpen","ImageBlur","GrowMask","AnimaControlApply","AnimaPoseControl"].includes(n.type))wrap.append(section);
+  else{extras.append(section);extraCount++}
+ }
+ if(extraCount)wrap.append(details("其他节点参数 · "+extraCount,extras));
  const pins=nodes.filter(n=>bindings.config.pins.includes(n.id));
  if(pins.length){
   wrap.append(title("固定节点"));
@@ -961,15 +1127,11 @@ function quickGroup(nodes,bindings){
  return wrap;
 }
 function canvasPanel(all=readNodes()){
- const wrap=box("ng-stack"),nodes=quickTab==="list"?all:branchNodes(all),bindings=quickOptions(branchNodes(all));
- if(fourMode()){
-  wrap.append(box("branch-row",...branches.map(([name],i)=>button(name,()=>switchBranch(i),branchIndex===i?"active":""))),
-  hint("切换要编辑的分区。运行模式由原画布的分区开关决定。"));
- }
+ const wrap=box("ng-stack"),nodes=quickTab==="list"?all:branchNodes(all);
+ sourceBar(wrap,all);
+ const bindings=quickOptions(branchNodes(all));
  const bar=box("qb-tabs",...[["quick","快捷编辑"],["list","节点列表"]].map(([v,label])=>button(label,()=>{quickTab=v;render(true)},quickTab===v?"tinted":"")),space(),button("导出 JSON",downloadWorkflow,"","save"));
  wrap.append(bar);
- if(onNative()&&canFile())wrap.append(row(el("span","qb-file muted",canvasLabel),space(),button("导入画布",()=>pick(".json",acceptJSON),"outline","up")));
- if(onNative()&&canFile()&&canvasLabel!=="四合一工作流 · 示例副本")wrap.append(hint("正在编辑本地副本，离开前请导出。未识别的控件按原顺序编号。"));
  if(!nodes.length){wrap.append(hint("请先在 ComfyUI 中打开工作流。"));return wrap}
  if(quickTab==="list")wrap.append(nodePanel(nodes,bindings));
  else wrap.append(quickGroup(nodes,bindings));
@@ -1063,7 +1225,10 @@ function nodeEntry(nodes){
  bar.className+=" ng-entry";
  if(mode==="image"&&(window.yhNative||canFile())){
   for(const [value,label] of [[false,"内置流程"],[true,"当前画布"]])bar.append(button(label,()=>{nativeMode=value;quickTab="quick";notice();render(true);motion.enter($("form"))},value===!!onNative()?"tinted":""));
- }else bar.append(title(modes[mode]+"工作流"));
+ }else{
+  bar.append(title(modes[mode]+"工作流"));
+  if(window.yhNative)bar.append(button("跟随画布",()=>syncCanvas(true),"tinted","flow"));
+ }
  {const b=button("",()=>openBoard(),"tinted","flow");b.append(el("span","ng-count","全部节点 · "+nodes.length));bar.append(space(),b)}
  return bar;
 }
@@ -1184,10 +1349,12 @@ function openBoard(prefer){
  if(selected&&z<.52)jump(selected.id);else showNode(selected);back.focus({preventScroll:true});
 }
 window.addEventListener("resize",()=>redrawBoard?.());
-window.addEventListener("yh-native-ready",()=>{
- if(onNative()&&boardOpen)closeBoard();
- render();
-});
+window.addEventListener("yh-native-ready",()=>syncCanvas(true));
+window.addEventListener("hx-graph-change",()=>syncCanvas());
+if(framed&&!demo)setInterval(()=>{
+ if(document.hidden||window.frameElement?.hidden||!window.yhNative)return;
+ try{syncCanvas()}catch(e){notice("无法同步当前画布 · "+e.message)}
+},800);
 $("form").addEventListener("change",()=>{
  if(mode==="flow"||onNative())return;
  const label=$("form").querySelector?.(".ng-entry .ng-count");
@@ -1196,7 +1363,7 @@ $("form").addEventListener("change",()=>{
 
 function workflow(){
  const load=button(canFile()?"导入工作流 JSON":"导入 API JSON",()=>pick(".json",acceptJSON),"outline","up");
- const content=box("",row(load,framed&&button("读取当前节点",()=>parent.postMessage("yh-workflow",location.origin),"tinted","flow")));
+ const content=box("",row(load,framed&&button("跟随当前画布",()=>syncCanvas(true),"tinted","flow")));
  content.append(el("p","muted","支持自定义视频与多阶段流程。保留原有连线和参数，仅运行可信工作流。"));
  if(!flow){content.append(button("载入示例工作流",()=>loadFlow(YH.build(states.image),"示例 · 文生图"),"tinted","flow"));return content;}
  content.append(row(title(flowName),space(),button("全部节点 · "+Object.keys(flow).length,()=>openBoard(),"tinted","flow")),canvasPanel());
@@ -1205,11 +1372,21 @@ function workflow(){
 function render(top=false){
  const form=$("form"),scroll=top?0:form.scrollTop,s=state(),v=mode==="video";
  const opened=new Set(top?[]:[...form.querySelectorAll("details[open]")].map(x=>x.firstChild.textContent));
- $("nav").replaceChildren(...Object.entries(modes).map(([k,label])=>button(label,()=>switchMode(k),k===mode?"active":"",k)));
+
+ const nav=$("nav");
+ nav.className=onNative()?"hxNav":"";
+ if(!onNative())nav.replaceChildren(...Object.entries(modes).map(([k,label])=>button(k==="image"&&nativeMode?"当前画布":label,()=>switchMode(k),k===mode?"active":"",k)));
  quickTarget=null;form.replaceChildren();
  const nodes=mode==="flow"?[]:readNodes();
  if(mode!=="flow")form.append(nodeEntry(nodes));
- if(onNative())form.append(canvasPanel(nodes));
+ if(onNative()){
+  form.append(canvasPanel(nodes));
+  const tabs=activeGroups.map((g,i)=>button(g.label,()=>switchBranch(i),g.enabled?"active":"","",g.title));
+  if(!tabs.length)tabs.push(button("当前画布",()=>{quickTab="quick";render(true)},"active","flow"));
+  nav.replaceChildren(...tabs,button("内置流程",()=>{nativeMode=false;quickTab="quick";notice();render(true)}),button(canFile()?"工作流":"API 工作流",()=>switchMode("flow")));
+  const active=nav.querySelector?.(".active");
+  if(active&&nav.scrollWidth>nav.clientWidth)nav.scrollLeft=active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2;
+ }
  else if(mode==="flow")form.append(workflow());
  else{
   const b=button("",()=>gallery("checkpoints"),"model","",s.model);
@@ -1229,7 +1406,7 @@ function render(top=false){
 }
 function runState(){
  const amount=$("queueAmount");amount.disabled=!demo&&(onNative()||mode==="flow");if(amount.disabled)amount.value="1";
- $("run").disabled=submitting||uploading;
+ $("run").disabled=submitting||uploading||!!(onNative()&&activeGroups.length&&branchIndex<0);
  $("run").innerHTML=icon("spark")+(submitting?"提交中…":onNative()?(canFile()?"模拟生成":"运行当前画布"):demo?(liveList().length?"加入队列":mode==="video"?"模拟生成视频":"模拟生成"):liveList().length?"加入队列":mode==="flow"?"运行工作流":mode==="video"?"生成视频":"开始生成");
 }
 $("reset").onclick=()=>{
@@ -1435,13 +1612,14 @@ function taskDetail(t){
 $("dialog").addEventListener("close",()=>{selectedJob=null;if(!$("dialog").open){$("dialog")._artDispose?.();$("dialog")._history=null}});
 $("run").onclick=async()=>{
  if(submitting||uploading)return;
+ if(onNative()&&activeGroups.length&&branchIndex<0){notice("请先选择一个运行分区");return}
  notice();
 
  try{
   if(!demo){submitting=true;runState();await queueLive();return}
   if(onNative()&&canFile()){
    const nodes=readNodes();
-   const graph=Object.fromEntries(branchNodes(nodes).map(n=>[n.id,{class_type:n.type,inputs:Object.fromEntries(n.fields.map(f=>[f.key,f.value]))}]));
+   const graph=Object.fromEntries(branchNodes(nodes).filter(n=>!n.fields.some(f=>f.key==="$mode"&&f.value===2)).map(n=>[n.id,{class_type:n.type,inputs:Object.fromEntries(n.fields.map(f=>[f.key,f.value]))}]));
    enqueueSample(graph);return;
   }
   if(mode==="flow"&&!flow)throw Error("请先导入工作流");
@@ -1672,7 +1850,13 @@ async function queueLive(){
  let canvasCopy,graph;
  if(native){
   if(amount!==1)throw Error("当前画布一次提交一个工作流。请检查原节点中的批量值。");
-  const compiled=await window.yhNative.compile();graph=compiled.output;canvasCopy=compiled.workflow;
+  if(!canvasToken)throw Error("还没有读到当前工作流，请重新读取画布");
+  const token=canvasToken;
+  let compiled;
+  try{compiled=await window.yhNative.compile(token)}
+  catch(error){syncCanvas();throw error}
+  if(!onNative()||token.key!==canvasToken?.key)throw Error("画布已切换，未提交之前的工作流");
+  graph=structuredClone(compiled.output);canvasCopy=structuredClone(compiled.workflow);
  }else if(context==="flow"){
   if(!flow)throw Error("请先导入一个 API 工作流。");if(amount!==1)throw Error("API 工作流一次提交一项，避免使用相同种子重复运行。");
   graph=structuredClone(flow);
@@ -1817,7 +2001,7 @@ function enqueueSample(graph){
  if(!Number.isInteger(amount)||amount<1||amount>100){toast("任务数请填 1 到 100 的整数");field.focus();return}
  const s=state(),canvasCopy=onNative()?structuredClone(offlineCanvas()):null;
  const snapshot=structuredClone(graph);
- const branchMode=fourMode()?["image","ref","img","video"][branchIndex]:mode;
+ const branchMode=onNative()?branchModeName():mode;
  const passes=Object.values(graph).filter(n=>n.class_type.includes("Sampler")).map(n=>n.inputs.steps).filter(x=>Number.isInteger(x)&&x>0);
  if(!passes.length)passes.push(26);
  const prompt=quickTarget?YH.join(quickTarget.style?.f.value||"",quickTarget.positive?.f.value||"")||"工作流演示":YH.join(s.style,s.positive)||"首帧演示";

@@ -212,9 +212,9 @@ app.registerExtension({
     if (document.getElementById("hx-launch")) return;
     const button = document.createElement("button");
     button.id = "hx-launch";
-    button.textContent = "慧星  ·  开启面板";
+    button.textContent = "慧星 0.5.0 · 当前画布";
     button.title = "打开绘画面板 · 拖动可移位 · Alt + H";
-    button.style.cssText = "position:fixed;right:24px;bottom:90px;z-index:9998;color:white;background:#da512e;border:1px solid #ffffff40;box-shadow:0 4px 16px #0003;border-radius:24px;font:bold 14px system-ui;padding:10px 19px;cursor:pointer;touch-action:none";
+    button.style.cssText = "position:fixed;right:24px;bottom:158px;z-index:9999;color:white;background:#da512e;border:1px solid #ffffff40;box-shadow:0 4px 16px #0003;border-radius:24px;font:bold 14px system-ui;padding:10px 19px;cursor:pointer;touch-action:none";
     document.body.append(button);
     let overlay, drag, ready=false, moved = false;
     for(const type of ["execution_start","executing","progress","execution_success","execution_error","execution_interrupted"]){
@@ -230,7 +230,7 @@ app.registerExtension({
       button.style.right = button.style.bottom = "auto";
     };
     try {
-      const pos = JSON.parse(localStorage.getItem("hxPos"));
+      const pos = JSON.parse(localStorage.getItem("hxPosCanvas5"));
       if (pos) place(...pos);
     } catch {}
     button.onpointerdown = e => {
@@ -246,7 +246,7 @@ app.registerExtension({
     };
     button.onlostpointercapture = () => {
       drag = null;
-      if (moved) localStorage.setItem("hxPos",JSON.stringify([button.offsetLeft,button.offsetTop]));
+      if (moved) localStorage.setItem("hxPosCanvas5",JSON.stringify([button.offsetLeft,button.offsetTop]));
     };
     window.addEventListener("resize",()=>{if(button.style.left)place(button.offsetLeft,button.offsetTop)});
     let entering;
@@ -281,10 +281,28 @@ app.registerExtension({
         overlay.style.cssText = "position:fixed;inset:0;border:0;width:100%;height:100%;z-index:2147483646;background:transparent";
         const url = new URL(api.apiURL("/huixing/"),location.href);
         if (api.user) url.searchParams.set("user",api.user);
+        url.searchParams.set("hx","050");
         overlay.src = url;
+        let attached;
+        const connectPanel = () => {
+          const doc=overlay.contentDocument;
+          if(!doc||doc===attached||doc.URL==="about:blank")return;
+          attached=doc;
+          overlay.contentWindow.yhNative=nativeEditor(app,hide);
+          if(!doc.querySelector('meta[name="huixing-studio"][content="0.5.0"]')){
+            button.title="页面与插件版本不一致，请确认只安装了一份慧星并重新启动";
+          }
+          overlay.contentWindow.dispatchEvent?.(new Event("yh-native-ready"));
+          ready=true;
+          if(!overlay.hidden)fadePanel(true);
+          overlay.contentWindow.focus();
+          if(queued)openMode(queued);
+        };
+        overlay.onload=connectPanel;
         document.body.append(overlay);
         window.addEventListener("message", async e => {
           if (e.origin!==location.origin || e.source!==overlay.contentWindow) return;
+          if (e.data==="hx-studio-050") connectPanel();
           if (e.data==="yh-close") hide();
           if (e.data==="yh-workflow") {
             try {
@@ -295,14 +313,6 @@ app.registerExtension({
             }
           }
         });
-        overlay.onload = () => {
-          overlay.contentWindow.yhNative=nativeEditor(app,hide);
-          overlay.contentWindow.dispatchEvent?.(new Event("yh-native-ready"));
-          ready=true;
-          if(!overlay.hidden)fadePanel(true);
-          overlay.contentWindow.focus();
-          if(queued)openMode(queued);
-        };
       } else {
         overlay.hidden=false;overlay.style.display="block";fadePanel(true);overlay.contentWindow.dispatchEvent?.(new Event("yh-native-ready"));
         if (!overlay.hidden) overlay.contentWindow.focus();

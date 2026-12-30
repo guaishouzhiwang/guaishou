@@ -120,6 +120,73 @@ const YH = (() => {
     }
   }
  }
- return {join,guess,defaults,build,parse,check,spec,choices,random};
+ // Resolve the actual model and VAE from the selected text-to-image sampler.
+ function referenceTargets(graph){
+  const targets=[];
+  const node=link=>Array.isArray(link)&&Object.hasOwn(graph,link[0])?graph[link[0]]:null;
+  for(const [id,n] of Object.entries(graph)){
+   if(!["KSampler","KSamplerAdvanced"].includes(n.class_type))continue;
+   const input=n.inputs,latent=node(input.latent_image);
+   if(!/^Empty(?:SD3)?LatentImage$/.test(latent?.class_type))continue;
+   let model=node(input.model),name="",issue="",backend="",vae;
+   const visited=new Set();
+   while(model&&!visited.has(model)){
+    visited.add(model);
+    if(/IPAdapter|AnimaRefAdapter|SnapRef/i.test(model.class_type)){
+     issue="当前采样器已接角色参考，请直接使用原节点的图片输入";break;
+    }
+    const value=model.inputs.unet_name||model.inputs.ckpt_name;
+    if(typeof value==="string"){name=value;break}
+    model=node(model.inputs.model);
+   }
+   if(!issue&&/anima(?!gine|ted|tion|l|ill)/i.test(name.split(/[\\/]/).pop())){
+    backend="anima";
+    const decoders=Object.values(graph).filter(x=>/^VAEDecode(?:Tiled)?$/.test(x.class_type)&&node(x.inputs.samples)===n&&node(x.inputs.vae));
+    const choices=[...new Map(decoders.map(d=>[JSON.stringify(d.inputs.vae),d.inputs.vae])).values()];
+    if(choices.length===1)vae=choices[0];
+    else{
+     const loaders=Object.entries(graph).filter(([,v])=>v.class_type==="VAELoader");
+     if(!choices.length&&loaders.length===1)vae=[loaders[0][0],0];
+     else issue="找不到唯一的 Anima VAE，请检查解码器连线";
+    }
+   }else if(!issue&&model?.class_type==="CheckpointLoaderSimple"&&guess(name)!=="auto")backend="ip";
+   else if(!issue)issue="无法确认底模兼容性。支持 Anima、可识别的 SDXL 和 SD 1.5 文生图";
+   targets.push({id,backend,name,vae,issue});
+  }
+  return targets;
+ }
+ function addReference(graph,cfg,info){
+  if(!cfg?.enabled)return graph;
+  const t=referenceTargets(graph).find(x=>x.id===cfg.id);
+  if(!t||t.backend!==cfg.backend||t.name!==cfg.name)throw Error("采样器或模型已变更，请重新选择角色参考");
+  if(t.issue)throw Error(t.issue);
+  if(!cfg.image)throw Error("请先添加角色参考图，或关闭角色参考");
+  const out=structuredClone(graph),sampler=out[t.id].inputs;
+  let serial=1;
+  const put=(class_type,inputs)=>{
+   if(info&&!info[class_type])throw Error("缺少节点 "+class_type+"，请检查插件并重启 ComfyUI");
+   while(Object.hasOwn(out,String(serial)))serial++;
+   const k=String(serial++);
+   out[k]={class_type,inputs};
+   return [k,0];
+  };
+  const image=put("LoadImage",{image:cfg.image});
+  if(t.backend==="anima"){
+   const type="AnimaRefAdapter",lora_name="anima_ref_adapter_v2_r64.safetensors";
+   const schema=info?.[type]?.input,opts=choices(schema?.required?.lora_name);
+   if(opts.length&&!opts.includes(lora_name))throw Error("当前 Anima 参考节点未列出 v2 权重，请更新参考插件");
+   const inputs={model:sampler.model,vae:t.vae,image,lora_name,ref_guidance:cfg.guidance,correction:"apg"};
+   if(!schema||schema.optional?.strength||schema.required?.strength)inputs.strength=cfg.strength;
+   if(!schema||schema.optional?.ref_end||schema.required?.ref_end)inputs.ref_end=cfg.end;
+   sampler.model=put(type,inputs);
+  }else{
+   const loader=put("IPAdapterUnifiedLoader",{model:sampler.model,preset:"PLUS (high strength)"});
+   const common={model:loader,ipadapter:[loader[0],1],image,weight:cfg.weight,start_at:0,end_at:cfg.end,weight_type:"linear"};
+   if(info&&!info.IPAdapterAdvanced&&info.IPAdapter)sampler.model=put("IPAdapter",{...common,weight_type:"standard"});
+   else sampler.model=put("IPAdapterAdvanced",{...common,combine_embeds:"concat",embeds_scaling:"V only"});
+  }
+  return out;
+ }
+ return {join,guess,defaults,build,parse,check,spec,choices,random,referenceTargets,addReference};
 })();
 if(typeof module!=="undefined")module.exports=YH;

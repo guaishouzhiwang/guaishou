@@ -436,3 +436,10 @@ nav.hxNav button {flex:none;white-space:nowrap;padding-inline:8px}
 .hxBranches button {white-space:normal;line-height:1.4;min-height:34px;overflow-wrap:anywhere}
 .hxBranches button.active {color:var(--accent);font-weight:600;box-shadow:0 0 0 1px var(--accent)}
 .qb-group .ng-control {min-width:0}
+
+.hxReference {display:grid;gap:10px;padding:12px 13px;border:1px solid var(--line);border-radius:13px;background:var(--soft);min-width:0}
+.hxReference:has(input:checked){border-color:var(--accent);background:var(--tint)}
+.hxReference .drop {background:var(--paper);min-height:110px;justify-content:center}
+.hxReference .drop img {object-fit:contain;max-width:100%;height:140px}
+.hxReference .check {cursor:pointer;white-space:nowrap}
+.hxReference small {line-height:1.55}

@@ -132,14 +132,14 @@ async function refresh(){
  try{
   if(demo)info=fake();
   else{
-   const common=["UpscaleModelLoader","ImageSharpen","VAEDecodeTiled","LatentUpscaleBy","FreeU_V2","RescaleCFG","ImageScale","ImageScaleBy","CheckpointLoaderSimple","ImageOnlyCheckpointLoader","KSampler","LoraLoader","VAELoader","IPAdapterUnifiedLoader","IPAdapterAdvanced","IPAdapter","SaveVideo","CreateVideo","VideoLinearCFGGuidance","SVD_img2vid_Conditioning","SaveAnimatedWEBP"];
+   const common=["AnimaRefAdapter","LoadImage","UpscaleModelLoader","ImageSharpen","VAEDecodeTiled","LatentUpscaleBy","FreeU_V2","RescaleCFG","ImageScale","ImageScaleBy","CheckpointLoaderSimple","ImageOnlyCheckpointLoader","KSampler","LoraLoader","VAELoader","IPAdapterUnifiedLoader","IPAdapterAdvanced","IPAdapter","SaveVideo","CreateVideo","VideoLinearCFGGuidance","SVD_img2vid_Conditioning","SaveAnimatedWEBP"];
    const pieces=await Promise.all(common.map(k=>request("object_info/"+k).catch(()=>({}))));
    info=Object.assign({},...pieces);
    if(!info.KSampler)info=await request("object_info");
   }
   await loadAtlas();connected=true;
   Object.values(states).forEach(align);
-  $("connection").textContent=demo?"0.4.0 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
+  $("connection").textContent=demo?"0.5.0 · 预览":"慧星 0.5.0";$("connection").className=demo?"":"online";notice();
  }catch(e){connected=false;$("connection").textContent="连接失败";$("connection").className="";notice("请确认 ComfyUI 已启动，再点顶部刷新。"+e.message)}
  render();
 }
@@ -424,7 +424,7 @@ function settingsPanel(){
  const out=box("prefs",title("外观与主题色"),window.HuiXingTheme.panel(),title("提示词粘贴方式"),switches,hint("仅影响「粘贴」按钮。Ctrl+V、长按粘贴和手动粘贴始终覆盖。"),
   title("提示词存档 · "+prefs.entries.length+" 份"),row(button("导出备份",backup,"outline","save"),button("合并导入",()=>pick(".json",restore),"outline","up")),hint("保存在此浏览器。换电脑前可以导出一份备份。"),
   title("LoRA 图册"),hint(catalogStatus()),row(button("打开我的图册",openAlbum,"outline"),button("导入图册索引",()=>pick(".json",importAtlas),"outline"),button("清除索引",async()=>{localStorage.removeItem(storage+"-catalog");catalogDate=0;await loadAtlas();render();settingsPanel()},"outline")),
-  title("慧星 · 0.4.0"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
+  title("慧星 · 0.5.0"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
  modal("设置",out);
 }
 $("prefs").onclick=settingsPanel;
@@ -536,7 +536,9 @@ async function assignFile(s,f){
  try{
   notice("正在载入图片…");
   const x=await upload(f);
-  if(serial!==uploads)return;
+  if(serial!==uploads||("backend" in s&&s!==currentRef)){
+   if(x.preview?.startsWith("blob:"))URL.revokeObjectURL(x.preview);return
+  }
   if(demo&&s.preview.startsWith("blob:"))URL.revokeObjectURL(s.preview);
   Object.assign(s,x);persist();render();notice()
  }catch(e){if(serial===uploads)notice("图片上传失败 · "+e.message)}
@@ -551,6 +553,86 @@ function dropzone(){
  return block(ref?"角色参考图":mode==="video"?"视频首帧":"重绘原图",s.image&&button("移除",()=>{uploads++;uploading=false;s.image=s.preview="";notice();persist();render()}),b);
 }
 document.addEventListener("paste",e=>{if(["img","video","ref"].includes(mode)&&!$("dialog").open&&e.clipboardData.files[0]){e.preventDefault();assignFile(state(),e.clipboardData.files[0])}});
+// A reference belongs to the current canvas and sampler, never to another tab.
+const refSlots=new Map();
+let currentRef=null,refBox=null;
+function promptOf(nodes){
+ return Object.fromEntries(nodes.filter(n=>!n.fields.some(f=>f.label==="节点状态"&&f.value===2)).map(n=>{
+  const inputs=Object.fromEntries(n.fields.filter(f=>f.key&&!f.nativeOnly&&!f.absent&&!f.key.startsWith("$")).map(f=>[f.key,f.value]));
+  for(const l of n.links)inputs[l.name]=[l.from,l.port??0];
+  return [n.id,{class_type:n.type,inputs}];
+ }));
+}
+function refStatus(r){
+ if(r.issue)return r.issue;
+ if(demo)return "";
+ if(!connected)return "正在检查本机节点，请等待连接完成";
+ if(r.backend==="anima"&&!info.AnimaRefAdapter)return "未检测到 AnimaRefAdapter。请将安装包中的 ComfyUI-Anima-Ref-Adapter 放进 custom_nodes，重启 ComfyUI。";
+ if(r.backend==="ip"&&(!info.IPAdapterUnifiedLoader||!(info.IPAdapterAdvanced||info.IPAdapter)))return "未检测到 IP-Adapter Plus，请安装并配置适合底模的 IP-Adapter 和 CLIP Vision 权重。";
+ return "";
+}
+function releaseRef(r){
+ if(r.preview?.startsWith("blob:"))URL.revokeObjectURL(r.preview);
+ r.preview=r.image="";
+}
+function useReference(){
+ if(!currentRef){notice("请先选中使用空白潜空间的文生图采样器");return}
+ currentRef.enabled=true;render();refBox?.scrollIntoView?.({block:"nearest"});
+}
+function inlineReference(parent,graph){
+ const targets=YH.referenceTargets(graph);
+ if(!targets.length){
+  if(Object.values(graph).some(n=>/^(KSampler|KSamplerAdvanced)$/.test(n.class_type))){
+   parent.append(hint("当前分区没有直连空白潜空间的文生图采样器。请切换到文生图分区开启角色参考。"));
+  }
+  return;
+ }
+ const scope=onNative()?(canFile()?"file:"+localId:"tab:"+canvasToken.key):mode==="flow"?"api:"+flowSerial:"builtin";
+ const key=JSON.stringify([scope,targets.map(x=>[x.id,x.name,x.issue,x.backend])]);
+ let r=refSlots.get(key);
+ if(!r){
+  const t=targets.find(x=>!x.issue)||targets[0];
+  r={...t,enabled:false,image:"",preview:"",strength:1,guidance:4.5,end:1,weight:.8};
+  refSlots.set(key,r);
+  if(refSlots.size>32){const old=refSlots.keys().next().value;releaseRef(refSlots.get(old));refSlots.delete(old)}
+ }
+ currentRef=r;
+ const panel=box("hxReference"),head=row(title("角色参考"),el("span","tag",r.backend==="anima"?"Anima":r.backend==="ip"?"IP-Adapter":"检查模型"),space(),check(r,"enabled","启用",()=>{notice();render()}));
+ panel.append(head);
+ if(r.enabled){
+  if(targets.length>1)panel.append(select(r,"id","目标采样器",targets.map(x=>[x.id,"#"+x.id+" · "+x.name]),id=>{Object.assign(r,targets.find(x=>x.id===id));render()},true));
+  const issue=refStatus(r);
+  if(issue)panel.append(box("tip",issue));
+  else{
+   const b=button("",()=>pick("image/*",file=>{if(r===currentRef&&r.enabled)return assignFile(r,file)}),"drop");
+   if(r.image)b.append(picture(r.preview,r.image),hint("点击更换 · "+r.image.split("/").pop()));
+   else b.append(title("添加角色参考图"),hint("点击选择、拖入或粘贴图片"));
+   b.ondragover=e=>e.preventDefault();
+   b.ondrop=e=>{e.preventDefault();e.stopPropagation();const file=e.dataTransfer.files[0];if(file)assignFile(r,file)};
+   panel.append(b);
+   if(r.image)panel.append(button("移除图片",()=>{releaseRef(r);render()},"link"));
+   const controls=box("fields");
+   if(r.backend==="anima"){
+    controls.append(num(r,"strength","参考强度",0,2,.05),num(r,"guidance","参考引导",0,20,.1));
+   }else controls.append(num(r,"weight","参考权重",0,2,.05));
+   controls.append(num(r,"end","引导结束比例",.01,1,.01));
+   panel.append(controls,hint("沿用当前提示词、LoRA 和尺寸，从空白画布生成。仅对慧星提交的任务生效。"));
+   if(demo)panel.append(hint("预览版只模拟任务，不能检查电脑上的节点。"));
+   else if(r.backend==="anima")panel.append(hint("首次使用若缺少 v2 权重，参考插件会从 Hugging Face 下载。参考引导设为 1 可减少计算。"));
+  }
+ }
+ refBox=panel;parent.append(panel);
+}
+function linkedGraph(graph,r){
+ if(!r?.enabled)return graph;
+ const problem=refStatus(r);if(problem)throw Error(problem);
+ return YH.addReference(graph,r,demo?null:info);
+}
+document.addEventListener("paste",e=>{
+ const f=e.clipboardData?.files?.[0];
+ if(f&&currentRef?.enabled&&!$("dialog").open&&!refStatus(currentRef)){e.preventDefault();assignFile(currentRef,f)}
+});
+let flowSerial=0;
 function reference(){
  const p=state().params,opts=options("IPAdapterUnifiedLoader","preset",ipPresets);
  const items=opts.filter(v=>/PLUS \(|PLUS FACE|^STANDARD/.test(v));
@@ -619,7 +701,7 @@ async function fullInfo(){
 }
 async function loadFlow(data,name){
  const g=YH.parse(data);await fullInfo();
- quickTab="quick";flow=g;flowName=name;notice();render(true);
+ flowSerial++;quickTab="quick";flow=g;flowName=name;notice();render(true);
 }
 window.addEventListener("message",async e=>{
  if(!framed||e.source!==parent||e.origin!==location.origin)return;
@@ -650,7 +732,7 @@ const nodeNames={
  CheckpointLoaderSimple:"基础模型",ImageOnlyCheckpointLoader:"视频模型",CLIPTextEncode:"文本编码",CLIPSetLastLayer:"CLIP 跳层",LoraLoader:"加载 LoRA",VAELoader:"加载 VAE",VAEEncode:"VAE 编码",VAEDecode:"VAE 解码",VAEDecodeTiled:"分块解码",EmptyLatentImage:"空白潜空间",KSampler:"采样器",LatentUpscaleBy:"潜空间放大",SaveImage:"保存图片",PreviewImage:"预览图片",ImageScale:"图像缩放",ImageScaleBy:"按比例缩放",ImageSharpen:"图像锐化",ImageUpscaleWithModel:"模型放大",UpscaleModelLoader:"放大模型",LoadImage:"载入图片",RepeatLatentBatch:"潜空间批次",SaveAnimatedWEBP:"保存动态 WebP",SaveVideo:"保存视频",CreateVideo:"合成视频",IPAdapterUnifiedLoader:"参考模型",IPAdapterAdvanced:"角色特征",IPAdapter:"角色参考",RescaleCFG:"CFG 重缩放",SVD_img2vid_Conditioning:"视频条件",VideoLinearCFGGuidance:"视频引导",StringConcatenate:"合并文本"
 };
 const keyNames={ckpt_name:"模型文件",model_name:"放大模型",text:"提示词",width:"宽度",height:"高度",batch_size:"批量",lora_name:"LoRA 名称",strength_model:"模型强度",strength_clip:"CLIP 强度",stop_at_clip_layer:"CLIP 停止层",vae_name:"VAE 文件",seed:"种子",steps:"采样步数",cfg:"引导系数 CFG",sampler_name:"采样算法",scheduler:"调度器",denoise:"降噪强度",upscale_method:"缩放算法",scale_by:"缩放倍数",filename_prefix:"保存路径前缀",image:"输入图片",tile_size:"分块大小",overlap:"重叠像素",temporal_size:"时间分块",temporal_overlap:"时间重叠",sharpen_radius:"锐化半径",sigma:"标准差",alpha:"锐化强度",multiplier:"倍率",clip:"文本编码器",model:"模型",positive:"正面条件",negative:"负面条件",latent_image:"潜空间",samples:"采样结果",images:"图像",string_a:"画风提示词",string_b:"主要提示词",delimiter:"分隔符",weight:"权重",weight_type:"权重类型",start_at:"开始比例",end_at:"结束比例",fps:"帧率",video_frames:"帧数",motion_bucket_id:"运动幅度",augmentation_level:"增强噪声",min_cfg:"最小 CFG",preset:"预设",format:"格式",quality:"质量",codec:"编码",lossless:"无损",method:"编码方式",control_after_generate:"生成后的种子策略",noise_seed:"噪声种子",crop:"裁切",steps2:"第二阶段步数"};
-let nativeMode=demo&&new URLSearchParams(location.search).get("canvas")==="1";
+let nativeMode=demo&&new URLSearchParams(location.search).get("canvas")!=="0";
 const onNative=()=>nativeMode&&mode==="image"&&(canFile()||!!window.yhNative);
 const isLink=(g,v)=>Array.isArray(v)&&v.length===2&&typeof v[0]==="string"&&Number.isInteger(v[1])&&Object.hasOwn(g,v[0]);
 const pairUp=a=>(a||[]).map(v=>Array.isArray(v)?v:[v,String(v)]);
@@ -873,19 +955,20 @@ function sourceBar(wrap,all){
   canvasToken=all.stamp||null;
   window.yhNative.bind?.(canvasToken);
   const name=canvasToken?.name||all.find(n=>n.type==="KSampler")?.name||all[0]?.name||"当前工作流";
-  const caption=el("b","hxCanvasName",name);caption.title=name;
+  const caption=el("b","hxCanvasName",name+" · "+all.length+" 节点");caption.title=name;
   wrap.append(box("line hxSource",el("span","tag","跟随画布"),caption,space(),button("重读",()=>syncCanvas(true),"link","refresh","重新读取当前工作流")));
  }
  if(activeGroups.length){
   wrap.append(box("branch-row hxBranches",...activeGroups.map((g,i)=>{
-   const b=button(g.label,()=>switchBranch(i),g.enabled?"active":"","",g.title);
+   const b=button(/角色参考/.test(g.label)?"独立 SDXL":g.label,()=>switchBranch(i),g.enabled?"active":"","",g.title);
    b.setAttribute("aria-pressed",String(g.enabled));return b;
   })),hint(branchIndex<0?"请选一个要运行的分区。":canFile()?"切换会更新副本中的分组开关。":"切换会同步修改原画布的分组开关。"));
  }
 }
 function syncCanvas(force=false){
  const api=window.yhNative;
- if(!api||canFile()||!api.stamp)return;
+ if(canFile())return;
+ if(!api?.stamp){notice("未连接新版画布。请重启 ComfyUI，从「慧星 0.5.0」按钮打开。");return}
  const next=api.stamp(),changed=canvasToken?.key!==next.key;
  if(!force&&!changed){
   if(!onNative())return;
@@ -1130,9 +1213,10 @@ function canvasPanel(all=readNodes()){
  const wrap=box("ng-stack"),nodes=quickTab==="list"?all:branchNodes(all);
  sourceBar(wrap,all);
  const bindings=quickOptions(branchNodes(all));
+ inlineReference(wrap,onNative()?promptOf(branchNodes(all)):flow);
  const bar=box("qb-tabs",...[["quick","快捷编辑"],["list","节点列表"]].map(([v,label])=>button(label,()=>{quickTab=v;render(true)},quickTab===v?"tinted":"")),space(),button("导出 JSON",downloadWorkflow,"","save"));
  wrap.append(bar);
- if(!nodes.length){wrap.append(hint("请先在 ComfyUI 中打开工作流。"));return wrap}
+ if(!nodes.length){wrap.append(box("tip","没有读到节点，请在 ComfyUI 打开工作流，再点「重读」。"));return wrap}
  if(quickTab==="list")wrap.append(nodePanel(nodes,bindings));
  else wrap.append(quickGroup(nodes,bindings));
  return wrap;
@@ -1349,7 +1433,7 @@ function openBoard(prefer){
  if(selected&&z<.52)jump(selected.id);else showNode(selected);back.focus({preventScroll:true});
 }
 window.addEventListener("resize",()=>redrawBoard?.());
-window.addEventListener("yh-native-ready",()=>syncCanvas(true));
+window.addEventListener("yh-native-ready",()=>guarded(()=>syncCanvas(true)));
 window.addEventListener("hx-graph-change",()=>syncCanvas());
 if(framed&&!demo)setInterval(()=>{
  if(document.hidden||window.frameElement?.hidden||!window.yhNative)return;
@@ -1375,13 +1459,14 @@ function render(top=false){
 
  const nav=$("nav");
  nav.className=onNative()?"hxNav":"";
- if(!onNative())nav.replaceChildren(...Object.entries(modes).map(([k,label])=>button(k==="image"&&nativeMode?"当前画布":label,()=>switchMode(k),k===mode?"active":"",k)));
- quickTarget=null;form.replaceChildren();
+ quickTarget=null;currentRef=refBox=null;form.replaceChildren();
+ if(!onNative())nav.replaceChildren(...Object.entries(modes).map(([k,label])=>button(k==="image"&&nativeMode?"当前画布":label,()=>{if(k!=="ref"){switchMode(k);return}if(mode!=="image")switchMode("image");useReference()},k===mode?"active":"",k)));
  const nodes=mode==="flow"?[]:readNodes();
  if(mode!=="flow")form.append(nodeEntry(nodes));
+ if(!demo&&!window.yhNative?.stamp)form.append(box("tip","未连接 ComfyUI 画布。请从原生画布右侧的「慧星 0.5.0」按钮进入。"));
  if(onNative()){
   form.append(canvasPanel(nodes));
-  const tabs=activeGroups.map((g,i)=>button(g.label,()=>switchBranch(i),g.enabled?"active":"","",g.title));
+  const tabs=activeGroups.map((g,i)=>button(/角色参考/.test(g.label)?"独立 SDXL":g.label,()=>switchBranch(i),g.enabled?"active":"","",g.title));
   if(!tabs.length)tabs.push(button("当前画布",()=>{quickTab="quick";render(true)},"active","flow"));
   nav.replaceChildren(...tabs,button("内置流程",()=>{nativeMode=false;quickTab="quick";notice();render(true)}),button(canFile()?"工作流":"API 工作流",()=>switchMode("flow")));
   const active=nav.querySelector?.(".active");
@@ -1392,6 +1477,7 @@ function render(top=false){
   const b=button("",()=>gallery("checkpoints"),"model","",s.model);
   b.append(cover("checkpoints",s.model),el("span","",s.model||"选择模型"),space());b.insertAdjacentHTML("beforeend",icon("down"));
   form.append(block(v?"视频底模":"基础模型",el("span","tag",v?"SVD":{xl:"SDXL",sd15:"SD 1.5",auto:"通用"}[s.params.type]),b));
+  if(mode==="image")inlineReference(form,YH.build(s,true));
   if(!checkpoints().length)form.append(box("tip","未找到底模，请检查 models/checkpoints 后刷新。"));
   if(["ref","img","video"].includes(mode)){
    const drop=dropzone();if(mode==="ref")drop.append(reference());form.append(drop);
@@ -1490,8 +1576,13 @@ $("save").onclick=()=>{if(!current)return;const a=el("a");a.href=view(current);a
 $("reuse").onclick=async()=>{
  if(!current)return;
  try{
+  const target=currentRef;
+  if(!target)throw Error("请在文生图页面中使用角色参考");
   const f=current,r=await fetch(view(f));if(!r.ok)throw Error("作品已被移动或删除");
-  const blob=await r.blob();switchMode("ref");await assignFile(state(),new File([blob],f.filename,{type:blob.type}));
+  const blob=await r.blob();
+  if(currentRef!==target)throw Error("画布已变化，请重新点选图片");
+  target.enabled=true;await assignFile(target,new File([blob],f.filename,{type:blob.type}));
+  refBox?.scrollIntoView?.({block:"nearest"});
   if(innerWidth<=760)window.scrollTo(0,0);
  }catch(err){notice(err.message)}
 };
@@ -1616,10 +1707,11 @@ $("run").onclick=async()=>{
  notice();
 
  try{
+  if(currentRef?.enabled&&refStatus(currentRef))throw Error(refStatus(currentRef));
   if(!demo){submitting=true;runState();await queueLive();return}
   if(onNative()&&canFile()){
    const nodes=readNodes();
-   const graph=Object.fromEntries(branchNodes(nodes).filter(n=>!n.fields.some(f=>f.key==="$mode"&&f.value===2)).map(n=>[n.id,{class_type:n.type,inputs:Object.fromEntries(n.fields.map(f=>[f.key,f.value]))}]));
+   const graph=promptOf(branchNodes(nodes));
    enqueueSample(graph);return;
   }
   if(mode==="flow"&&!flow)throw Error("请先导入工作流");
@@ -1845,6 +1937,7 @@ async function queueLive(){
  const amount=Number($("queueAmount").value);
  if(!Number.isInteger(amount)||amount<1||amount>100)throw Error("任务数请填 1 至 100。");
  if(!connected)throw Error("请刷新与 ComfyUI 的连接。");
+ const referenceConfig=currentRef?.enabled?{...currentRef}:null;
  const native=onNative(),context=native?"flow":mode,s=structuredClone(state());
  s.params.batch=1;
  let canvasCopy,graph;
@@ -1856,7 +1949,7 @@ async function queueLive(){
   try{compiled=await window.yhNative.compile(token)}
   catch(error){syncCanvas();throw error}
   if(!onNative()||token.key!==canvasToken?.key)throw Error("画布已切换，未提交之前的工作流");
-  graph=structuredClone(compiled.output);canvasCopy=structuredClone(compiled.workflow);
+  graph=JSON.parse(JSON.stringify(compiled.output));canvasCopy=compiled.workflow?JSON.parse(JSON.stringify(compiled.workflow)):null;
  }else if(context==="flow"){
   if(!flow)throw Error("请先导入一个 API 工作流。");if(amount!==1)throw Error("API 工作流一次提交一项，避免使用相同种子重复运行。");
   graph=structuredClone(flow);
@@ -1866,13 +1959,18 @@ async function queueLive(){
   await Promise.all(missing.map(async k=>Object.assign(info,await request("object_info/"+encodeURIComponent(k)).catch(()=>({})))));
   YH.check(graph,info);
  }
+ const baseGraph=graph;
+ graph=linkedGraph(graph,referenceConfig);
+ if(referenceConfig){
+  for(const [key,n] of Object.entries(graph))if(!Object.hasOwn(baseGraph,key))YH.check({[key]:n},info);
+ }
  const nodes=Object.values(graph||{});
  if(!nodes.length)throw Error("当前工作流没有可执行节点。");
  const model=nodes.map(n=>n.inputs?.ckpt_name||n.inputs?.unet_name).find(Boolean)||s.model;
  const prompt=native||context==="flow"?nodes.find(n=>typeof n.inputs?.text==="string")?.inputs.text||"工作流":YH.join(s.style,s.positive);
  for(let i=0;i<amount;i++){
-  const id="local-"+(++number),snapshot=i&&!native&&context!=="flow"?YH.build(s):graph;
-  jobs.set(id,{id,number,added:Date.now(),status:"pending",files:[],mode:context,model,prompt,snapshot,canvasCopy,own:true,split:context==="flow"?null:window.HXCollection.prompts(s)});
+  const id="local-"+(++number),snapshot=i&&!native&&context!=="flow"?linkedGraph(YH.build(s),referenceConfig):graph;
+  jobs.set(id,{id,number,added:Date.now(),status:"pending",files:[],mode:context,model,prompt,snapshot,canvasCopy,withReference:!!referenceConfig,own:true,split:context==="flow"?null:window.HXCollection.prompts(s)});
  }
  $("queueAmount").value="1";jobChanged();pump();
 }
@@ -1986,21 +2084,22 @@ function drawDock(live){
  const txt=selected18.size?"删除 "+selected18.size+" 项":"删除所选";if(delSel.textContent!==txt)delSel.textContent=txt;
 }
 function graphDetail(t){
+ const visual=t.withReference?null:t.canvasCopy;
  const pane=box("snapList");
  for(const [id,n] of Object.entries(t.snapshot)){
   const pre=el("pre","",JSON.stringify(n.inputs,null,2));
   pane.append(details("#"+id+" · "+n.class_type,pre));
  }
  const download=button("导出任务 JSON",()=>{
-  const link=el("a");link.href=URL.createObjectURL(new Blob([JSON.stringify(t.canvasCopy||t.snapshot,null,2)],{type:"application/json"}));link.download="HuiXing-"+t.number+(t.canvasCopy?"-canvas":"-api")+".json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
+  const link=el("a");link.href=URL.createObjectURL(new Blob([JSON.stringify(visual||t.snapshot,null,2)],{type:"application/json"}));link.download="HuiXing-"+t.number+(visual?"-canvas":"-api")+".json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
  },"outline","save");
- modal("任务 #"+t.number+" · 工作流快照",row(button("返回任务",()=>taskDetail(t),"outline"),space(),download),hint(t.canvasCopy?"以下为提交时的分区控件。导出保留整张画布、原连线和开关。":"提交时的 API 节点和输入值。展开查看参数和连接。"),pane);
+ modal("任务 #"+t.number+" · 工作流快照",row(button("返回任务",()=>taskDetail(t),"outline"),space(),download),hint(visual?"以下为提交时的分区控件。导出保留整张画布、原连线和开关。":"提交时的 API 节点和输入值。展开查看参数和连接。"),pane);
 }
 function enqueueSample(graph){
  const field=$("queueAmount"),amount=Number(field.value);
  if(!Number.isInteger(amount)||amount<1||amount>100){toast("任务数请填 1 到 100 的整数");field.focus();return}
- const s=state(),canvasCopy=onNative()?structuredClone(offlineCanvas()):null;
- const snapshot=structuredClone(graph);
+ const s=state(),canvasCopy=onNative()&&!currentRef?.enabled?structuredClone(offlineCanvas()):null;
+ const snapshot=linkedGraph(structuredClone(graph),currentRef);
  const branchMode=onNative()?branchModeName():mode;
  const passes=Object.values(graph).filter(n=>n.class_type.includes("Sampler")).map(n=>n.inputs.steps).filter(x=>Number.isInteger(x)&&x>0);
  if(!passes.length)passes.push(26);
@@ -2009,7 +2108,7 @@ function enqueueSample(graph){
  for(let j=0;j<amount;j++){
   const id="preview-"+(++number);
   let snap=snapshot;
-  if(j&&!canvasCopy&&mode!=="flow")snap=YH.build({...s,params:{...s.params,batch:1}});
+  if(j&&!onNative()&&mode!=="flow")snap=linkedGraph(YH.build({...s,params:{...s.params,batch:1}}),currentRef);
   jobs.set(id,{id,number,mode:branchMode,status:"pending",added:Date.now(),files:[],own:true,model,prompt,sample:(number+3)%samples.length,passes,snapshot:snap,canvasCopy,split:canvasCopy||mode==="flow"?null:window.HXCollection.prompts(s)});
  }
  queueDirty=dirtyLive=true;if(paused18)paintQueue();else tick();
@@ -2058,6 +2157,7 @@ window.addEventListener("scroll",()=>{
  if(innerWidth<=760)$("jump").lastChild.textContent=document.querySelector(".viewer").getBoundingClientRect().top<innerHeight*.55?"编辑":"画布";
 },{passive:true});
 $("refresh").onclick=async()=>{await refresh();if(connected){toast("模型已刷新");if(!demo)pump()}};
+if(framed&&!demo)parent.postMessage("hx-studio-050",location.origin);
 show(recent[0]||null);
 refresh().then(()=>{
  queueDirty=dirtyLive=true;paintQueue();

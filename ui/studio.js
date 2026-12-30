@@ -47,10 +47,13 @@ function toast(msg){
  t.hidden=false;t.textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,3500);
 }
 function notice(msg=""){$("notice").textContent=msg;$("notice").hidden=!msg}
+const motion=window.HuiXingTheme;
 function modal(name,...children){
+ const changed=$("dialog").open&&$("dhead").firstChild.textContent!==name;
 
  $("dialog").className="";$("dhead").firstChild.textContent=name;$("body").replaceChildren(...children);
  if(!$("dialog").open)$("dialog").showModal();$("body").scrollTop=0;
+ if(changed)motion.enter($("body"));
 }
 function closeModal(){$("dialog").close()}
 $("close").onclick=closeModal;
@@ -132,7 +135,7 @@ async function refresh(){
   }
   await loadAtlas();connected=true;
   Object.values(states).forEach(align);
-  $("connection").textContent=demo?"0.2.0 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
+  $("connection").textContent=demo?"0.2.1 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
  }catch(e){connected=false;$("connection").textContent="连接失败";$("connection").className="";notice("请确认 ComfyUI 已启动，再点顶部刷新。"+e.message)}
  render();
 }
@@ -143,6 +146,7 @@ function switchMode(next){
   s.params=YH.defaults(next,prev.params.type);align(s);
  }
  state().visited=true;notice();render(true);persist();
+ if(next!==prev.mode)motion.enter($("form"));
 }
 $("refresh").onclick=refresh;
 $("exit").onclick=()=>{
@@ -416,7 +420,7 @@ function settingsPanel(){
  const out=box("prefs",title("外观与主题色"),window.HuiXingTheme.panel(),title("提示词粘贴方式"),switches,hint("仅影响「粘贴」按钮。Ctrl+V、长按粘贴和手动粘贴始终覆盖。"),
   title("提示词存档 · "+prefs.entries.length+" 份"),row(button("导出备份",backup,"outline","save"),button("合并导入",()=>pick(".json",restore),"outline","up")),hint("保存在此浏览器。换电脑前可以导出一份备份。"),
   title("LoRA 图册"),hint(catalogStatus()),row(button("打开我的图册",openAlbum,"outline"),button("导入图册索引",()=>pick(".json",importAtlas),"outline"),button("清除索引",async()=>{localStorage.removeItem(storage+"-catalog");catalogDate=0;await loadAtlas();render();settingsPanel()},"outline")),
-  title("慧星 · 0.2.0"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
+  title("慧星 · 0.2.1"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
  modal("设置",out);
 }
 $("prefs").onclick=settingsPanel;
@@ -774,7 +778,7 @@ function branchNodes(nodes){
  return nodes.filter(n=>Number(n.id)>=first&&Number(n.id)<=last);
 }
 function switchBranch(i){
- branchIndex=i;quickTab="quick";render(true);
+ branchIndex=i;quickTab="quick";render(true);motion.enter($("form"));
 }
 function readCanvasDoc(doc){
  const out=[];
@@ -973,7 +977,8 @@ let boardOpen=false,redrawBoard=null;
 function closeBoard(){
  if(!boardOpen)return;
  document.activeElement?.blur?.();
- boardOpen=false;board.hidden=true;board.replaceChildren();redrawBoard=null;
+ boardOpen=false;board.hidden=true;redrawBoard=null;
+ motion.afterExit(board,()=>{if(board.hidden)board.replaceChildren()});
  document.documentElement.classList.remove("yhBoard");document.querySelector("main").inert=false;document.querySelector("header").inert=false;
  render();$("exit").focus({preventScroll:true});
 }
@@ -1053,7 +1058,7 @@ function nodeEntry(nodes){
  const bar=row();
  bar.className+=" ng-entry";
  if(mode==="image"&&(window.yhNative||canFile())){
-  for(const [value,label] of [[false,"内置流程"],[true,"当前画布"]])bar.append(button(label,()=>{nativeMode=value;quickTab="quick";notice();render(true)},value===!!onNative()?"tinted":""));
+  for(const [value,label] of [[false,"内置流程"],[true,"当前画布"]])bar.append(button(label,()=>{nativeMode=value;quickTab="quick";notice();render(true);motion.enter($("form"))},value===!!onNative()?"tinted":""));
  }else bar.append(title(modes[mode]+"工作流"));
  {const b=button("",()=>openBoard(),"tinted","flow");b.append(el("span","ng-count","全部节点 · "+nodes.length));bar.append(space(),b)}
  return bar;
@@ -1233,6 +1238,25 @@ function media(file,large=false){
  if(video){x.src=view(file);x.controls=large;x.loop=true;x.muted=true;x.autoplay=large;x.playsInline=true;x.preload="metadata"}
  return x;
 }
+let previewRevision=0;
+function swapPreview(next){
+ const stage=$("stage"),previous=stage.firstElementChild,revision=++previewRevision;
+ if(!previous||!motion.duration()||next.tagName!=="IMG"||previous.tagName!=="IMG"||!next.decode||previous.src===next.src){
+  stage.replaceChildren(next);return;
+ }
+ const commit=()=>{
+  if(revision!==previewRevision)return;
+  if(!next.naturalWidth){stage.replaceChildren(el("span","blank","图片加载失败"));return}
+  stage.replaceChildren(next);
+  previous.setAttribute("aria-hidden","true");
+  previous.style.pointerEvents="none";
+  previous.style.backgroundColor="var(--stage)";
+  stage.append(previous);
+  const fade=motion.play(previous,[{opacity:1},{opacity:0}]);
+  if(fade)fade.finished.then(()=>previous.remove(),()=>previous.remove());else previous.remove();
+ };
+ next.decode().then(commit,commit);
+}
 function show(file=null){
  current=file;
  const video=file&&/\.(mp4|webm|mov|mkv|m4v)$/i.test(file.filename);
@@ -1240,7 +1264,7 @@ function show(file=null){
  if(!video){x.loading="eager";x.fetchPriority="high"}
  if(!file)x.className="example";
  if(!video)x.onclick=()=>zoom();
- $("stage").replaceChildren(x);
+ swapPreview(x);
  $("badge").textContent=file?((file.job?"#"+file.job+" · ":demo?"示例 · ":"")+(file.title||"画面")):"示例画面";document.querySelector(".viewhead strong").textContent=!file?"画布预览":file===recent[0]?"最新完成":"历史预览";
  $("save").disabled=!file;$("reuse").disabled=!file||!!video;
  const strip=$("strip");
@@ -1672,7 +1696,7 @@ function enqueueSample(graph){
  }
  queueDirty=dirtyLive=true;if(paused18)paintQueue();else tick();
  field.value="1";
- if(innerWidth<=760)document.querySelector(".viewer").scrollIntoView({behavior:"smooth",block:"center"});
+ if(innerWidth<=760)document.querySelector(".viewer").scrollIntoView({behavior:motion.duration()?"smooth":"instant",block:"center"});
  toast("已加入 "+amount+" 个独立模拟任务");
 }
 function tick(){
@@ -1707,8 +1731,8 @@ if(demo){
 $("jump").onclick=()=>{
  const v=document.querySelector(".viewer");
  const isCanvas=v.getBoundingClientRect().top<innerHeight*.55;
- if(isCanvas)window.scrollTo({top:0,behavior:"smooth"});
- else v.scrollIntoView({behavior:"smooth",block:"center"});
+ if(isCanvas)window.scrollTo({top:0,behavior:motion.duration()?"smooth":"instant"});
+ else v.scrollIntoView({behavior:motion.duration()?"smooth":"instant",block:"center"});
 };
 window.addEventListener("scroll",()=>{
  if(innerWidth<=760)$("jump").lastChild.textContent=document.querySelector(".viewer").getBoundingClientRect().top<innerHeight*.55?"编辑":"画布";

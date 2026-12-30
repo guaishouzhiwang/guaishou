@@ -69,3 +69,31 @@ async function test(){
  console.log("Passed: four modes, template links, serial submission, pause, progress, result deduplication, failure handling");
 }
 test().catch(err=>{console.error(err);process.exitCode=1});
+
+async function testPreview(){
+ const swapCode=source.slice(source.indexOf("let previewRevision="),source.indexOf("function show(file=null)"));
+ const stage={
+  replaceChildren(element){ this.firstElementChild=element;this.old=null },
+  append(element){ this.old=element }
+ };
+ const image=src=>({src,tagName:"IMG",naturalWidth:1,style:{},setAttribute(){},
+   remove(){if(stage.old===this)stage.old=null},
+   decode(){return new Promise(resolve=>this.ready=resolve)}
+ });
+ let duration=240;
+ const motion={duration:()=>duration,play:()=>({finished:Promise.resolve()})};
+ const swap=new Function("$","motion","el",swapCode+";return swapPreview")(()=>stage,motion,()=>({error:true}));
+ const [a,b,c,d]=["a","b","c","d"].map(image);
+ swap(a);swap(b);swap(c);
+ assert.equal(stage.firstElementChild,a);
+ c.ready();await Promise.resolve();
+ assert.equal(stage.firstElementChild,c);
+ b.ready();await Promise.resolve();
+ assert.equal(stage.firstElementChild,c);
+ assert.equal(stage.old,null);
+ duration=0;swap(d);
+ assert.equal(stage.firstElementChild,d);
+ assert.equal(stage.old,null);
+ console.log("Passed: old image retained until ready, stale decode ignored, old layer released, immediate mode");
+}
+testPreview().catch(err=>{console.error(err);process.exitCode=1});

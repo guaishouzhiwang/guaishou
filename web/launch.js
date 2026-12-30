@@ -159,9 +159,18 @@ app.registerExtension({
       if (moved) localStorage.setItem("hxPos",JSON.stringify([button.offsetLeft,button.offsetTop]));
     };
     window.addEventListener("resize",()=>{if(button.style.left)place(button.offsetLeft,button.offsetTop)});
+    let entering;
+    const fadePanel=visible=>{
+      entering?.cancel();
+      const time=overlay.contentWindow?.HuiXingTheme?.duration?.()??0;
+      overlay.style.transition="opacity "+time+"ms ease, display "+time+"ms allow-discrete";
+      overlay.style.opacity=visible?"1":"0";
+      overlay.style.pointerEvents=visible?"auto":"none";
+      if(visible&&time)entering=overlay.animate?.([{opacity:0},{opacity:1}],{duration:time,easing:"ease-out"});
+    };
     const hide=()=>{
       if(!overlay)return;
-      overlay.hidden=true;overlay.style.display="none";queued=null;rememberPanel(false);
+      fadePanel(false);overlay.hidden=true;overlay.style.display="none";queued=null;rememberPanel(false);
       button.focus?.({preventScroll:true});
     };
     const toggle = () => {
@@ -191,11 +200,12 @@ app.registerExtension({
           overlay.contentWindow.yhNative=nativeEditor(app,hide);
           overlay.contentWindow.dispatchEvent?.(new Event("yh-native-ready"));
           ready=true;
+          if(!overlay.hidden)fadePanel(true);
           overlay.contentWindow.focus();
           if(queued)openMode(queued);
         };
       } else {
-        overlay.hidden=false;overlay.style.display="block";overlay.contentWindow.dispatchEvent?.(new Event("yh-native-ready"));
+        overlay.hidden=false;overlay.style.display="block";fadePanel(true);overlay.contentWindow.dispatchEvent?.(new Event("yh-native-ready"));
         if (!overlay.hidden) overlay.contentWindow.focus();
       }
     };

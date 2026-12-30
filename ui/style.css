@@ -245,3 +245,82 @@ button.primary:active {filter:brightness(.96)}
   .hx-mode svg {display:none}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+/* Motion stays local to the changing surface. */
+:root {--hx-time:240ms;--hx-short:165ms;--hx-ease:cubic-bezier(.2,.72,.25,1)}
+:root[data-motion="fast"] {--hx-time:135ms;--hx-short:105ms}
+:root[data-motion="off"] {--hx-time:0ms;--hx-short:0ms}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-motion] {--hx-time:0ms;--hx-short:0ms}
+}
+.hxAppearance .hx-speed {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:14px}
+.hx-speed>span {font-size:13px;color:var(--second);font-weight:550}
+.hx-motion {grid-template-columns:repeat(3,minmax(0,1fr));border-radius:10px;background:var(--soft);padding:3px}
+.hx-motion button {min-height:34px;padding:5px 3px}
+.hx-motion button[aria-pressed=true] {color:var(--accent);background:var(--paper);box-shadow:0 1px 5px #11182719;font-weight:650}
+@media(max-width:405px){.hxAppearance .hx-speed{gap:6px}.hx-motion{gap:1px}}
+:root[data-motion="off"] button {transition:none}
+:root[data-blend],:root[data-blend] :is(body,header,nav,button,section,.action,.tag,.block,.item,
+ .line,.line strong,small,.qTabs,.qMsg,.qLine,.state,.check,.qImg,.qLoraPic,details,summary,
+ .tip,.blank,.hxSwatch,.hx-mode,.hx-motion,.hx-speed span,.branch-row,input,select,textarea,
+ #stage,#queueCount,#connection,#dhead,#toast,#notice,.brand rect,.brand g),
+:root[data-blend] :is(nav button,#exit)::after,:root[data-blend] #exit::before {
+  transition-property:background-color,border-color,color,fill,accent-color,outline-color,box-shadow;
+  transition-duration:var(--hx-time);
+  transition-timing-function:ease-in-out;
+}
+:root[data-blend] dialog {transition:background-color var(--hx-time),color var(--hx-time),border-color var(--hx-time)}
+.hx-color button .hxSwatch {transition:transform var(--hx-short) var(--hx-ease)}
+.hx-color button[aria-pressed=true] .hxSwatch {transform:scale(1.08)}
+@media (hover:hover) {
+  .thumbs button img,.tile img {transition:transform var(--hx-time) var(--hx-ease)}
+  .thumbs button:hover img,.tile:hover img {transform:scale(1.035)}
+}
+@supports (transition-behavior:allow-discrete) {
+  dialog#dialog {
+    opacity:0;translate:0 9px;scale:.99;
+    transition:opacity var(--hx-short),translate var(--hx-time) var(--hx-ease),scale var(--hx-time) var(--hx-ease),
+      display var(--hx-time) allow-discrete,overlay var(--hx-time) allow-discrete,
+      background-color var(--hx-time),color var(--hx-time),border-color var(--hx-time);
+  }
+  dialog#dialog[open]{opacity:1;translate:0 0;scale:1}
+  dialog#dialog:not([open]){pointer-events:none}
+  dialog#dialog::backdrop {opacity:0;transition:opacity var(--hx-short),display var(--hx-short) allow-discrete,overlay var(--hx-short) allow-discrete}
+  dialog#dialog[open]::backdrop {opacity:1}
+  #graphView, #taskDock, .drawerShade {
+    transition:opacity var(--hx-short),translate var(--hx-time) var(--hx-ease),
+      display var(--hx-time) allow-discrete,background-color var(--hx-time),border-color var(--hx-time);
+  }
+  #graphView[hidden],#taskDock[hidden],.drawerShade[hidden] {opacity:0;pointer-events:none}
+  #taskDock[hidden] {translate:12px 0}
+  @starting-style {
+    dialog#dialog[open]{opacity:0;translate:0 9px;scale:.99}
+    dialog#dialog[open]::backdrop,#graphView:not([hidden]),.drawerShade:not([hidden]) {opacity:0}
+    #taskDock:not([hidden]){opacity:0;translate:12px 0}
+  }
+  @media(max-width:760px) {
+    #taskDock[hidden] {translate:100% 0}
+    body {overflow-x:clip}
+    @starting-style {#taskDock:not([hidden]){translate:100% 0}}
+  }
+  @media(min-width:1060px) {
+    main {overflow:clip;transition:grid-template-columns var(--hx-time) var(--hx-ease),padding var(--hx-time) var(--hx-ease),gap var(--hx-time) var(--hx-ease)}
+    main.qHidden {grid-template-columns:minmax(410px,39fr) minmax(0,61fr) 0px;padding-right:calc(clamp(16px,2.6vw,56px) - 20px)}
+    main.qHidden #taskDock {grid-column:3;grid-row:1;min-width:252px}
+  }
+  @media(min-width:1060px) and (max-width:1250px) {
+    main.qHidden {grid-template-columns:390px minmax(0,1fr) 0px;gap:10px;padding:12px 2px 12px 12px}
+  }
+  @media(min-width:761px) and (max-width:1059px) {
+    main {transition:grid-template-rows var(--hx-time) var(--hx-ease)}
+    main.qHidden {grid-template-rows:minmax(0,1fr) minmax(0,0px);row-gap:0}
+    main.qHidden #taskDock {grid-row:2;grid-column:2;min-height:200px}
+  }
+}
+@supports (interpolate-size:allow-keywords) and (selector(details::details-content)) {
+  .settings details::details-content {
+    interpolate-size:allow-keywords;
+    block-size:0;overflow:clip;opacity:0;
+    transition:block-size var(--hx-time) var(--hx-ease),opacity var(--hx-short),content-visibility var(--hx-time) allow-discrete;
+  }
+  .settings details[open]::details-content {block-size:auto;opacity:1;overflow-clip-margin:5px}
+}

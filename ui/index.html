@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta name="huixing-studio" content="0.2.0">
+<meta name="huixing-studio" content="0.2.1">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>慧星 · ComfyUI 绘画面板</title>
@@ -28,7 +28,7 @@ if(location.protocol!=="file:" && !location.pathname.endsWith("/"))location.repl
 <div id="progress" hidden><div class="line"><span id="status"></span><div class="spacer"></div><button id="cancel">停止任务</button></div><progress id="progressBar"></progress></div>
 <div id="strip"></div>
 </section>
-<section id="taskDock" tabindex="-1" aria-label="任务列表"></section>
+<section id="taskDock" hidden tabindex="-1" aria-label="任务列表"></section>
 </main>
 <div id="graphView" hidden></div>
 <dialog id="dialog"><div id="dhead" class="line"><strong></strong><div class="spacer"></div><button data-i="x" id="close" title="关闭"></button></div><div id="body"></div></dialog>

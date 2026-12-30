@@ -132,7 +132,7 @@ async function refresh(){
   }
   await loadAtlas();connected=true;
   Object.values(states).forEach(align);
-  $("connection").textContent=demo?"性能优化版 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
+  $("connection").textContent=demo?"0.2.0 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
  }catch(e){connected=false;$("connection").textContent="连接失败";$("connection").className="";notice("请确认 ComfyUI 已启动，再点顶部刷新。"+e.message)}
  render();
 }
@@ -407,15 +407,16 @@ async function restore(file){
  if(storePrefs({...prefs,entries})){settingsPanel();toast("已合并存档，重复项已跳过")}
 }
 
+window.HuiXingTheme.bind($("themeToggle"));
 function settingsPanel(){
  const switches=box("ratio");
  for(const [k,label] of [["append","追加式粘贴"],["replace","覆盖式粘贴"]]){
   switches.append(button(label,()=>{if(storePrefs({...prefs,paste:k}))settingsPanel()},prefs.paste===k?"active":""));
  }
- const out=box("prefs",title("提示词粘贴方式"),switches,hint("仅影响「粘贴」按钮。Ctrl+V、长按粘贴和手动粘贴始终覆盖。"),
+ const out=box("prefs",title("外观与主题色"),window.HuiXingTheme.panel(),title("提示词粘贴方式"),switches,hint("仅影响「粘贴」按钮。Ctrl+V、长按粘贴和手动粘贴始终覆盖。"),
   title("提示词存档 · "+prefs.entries.length+" 份"),row(button("导出备份",backup,"outline","save"),button("合并导入",()=>pick(".json",restore),"outline","up")),hint("保存在此浏览器。换电脑前可以导出一份备份。"),
   title("LoRA 图册"),hint(catalogStatus()),row(button("打开我的图册",openAlbum,"outline"),button("导入图册索引",()=>pick(".json",importAtlas),"outline"),button("清除索引",async()=>{localStorage.removeItem(storage+"-catalog");catalogDate=0;await loadAtlas();render();settingsPanel()},"outline")),
-  title("慧星 · 0.1.0"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
+  title("慧星 · 0.2.0"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
  modal("设置",out);
 }
 $("prefs").onclick=settingsPanel;

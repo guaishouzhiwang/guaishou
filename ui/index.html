@@ -1,20 +1,21 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta name="huixing-studio" content="0.1.0">
+<meta name="huixing-studio" content="0.2.0">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>慧星 · ComfyUI 绘画面板</title>
 <script>
 if(location.protocol!=="file:" && !location.pathname.endsWith("/"))location.replace(location.pathname+"/"+location.search)
 </script>
+<script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
 <div class="brand"><svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#e95831"/><g fill="#fff"><path d="M26 5Q27 15 37 16Q27 18 26 27Q24 18 15 16Q24 14 26 5Z"/><path d="M6 32 17 20l3 3zM12 35l10-10 1.5 2zM5 24l7-8 1 2z"/></g></svg>慧星 <small>ComfyUI</small></div>
 <nav id="nav"></nav>
-<div class="tools"><span id="connection"></span><button id="refresh" title="刷新模型和节点" data-i="refresh"></button><button id="tasks" title="任务列表" data-i="tasks">任务 <b id="queueCount">0</b></button><button id="prefs" title="设置" data-i="sliders"></button><button id="history" title="生成历史" data-i="history"></button><button id="exit" title="返回节点界面 · Alt + H" >关闭面板</button></div>
+<div class="tools"><span id="connection"></span><button id="refresh" title="刷新模型和节点" data-i="refresh"></button><button id="tasks" title="任务列表" data-i="tasks">任务 <b id="queueCount">0</b></button><button id="themeToggle" aria-label="切换明暗模式"></button><button id="prefs" title="设置" data-i="sliders"></button><button id="history" title="生成历史" data-i="history"></button><button id="exit" title="返回节点界面 · Alt + H" >关闭面板</button></div>
 </header>
 <main>
 <section class="settings">

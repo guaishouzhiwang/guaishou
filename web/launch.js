@@ -170,7 +170,7 @@ app.registerExtension({
       if (!overlay) {
         overlay = document.createElement("iframe");
         overlay.title = "慧星";
-        overlay.style.cssText = "position:fixed;inset:0;border:0;width:100%;height:100%;z-index:2147483646;background:#f6f6f3";
+        overlay.style.cssText = "position:fixed;inset:0;border:0;width:100%;height:100%;z-index:2147483646;background:transparent";
         const url = new URL(api.apiURL("/huixing/"),location.href);
         if (api.user) url.searchParams.set("user",api.user);
         overlay.src = url;

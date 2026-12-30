@@ -22,7 +22,7 @@ async def home(request):
 @routes.get("/huixing/{asset}")
 async def asset(request):
     name = request.match_info["asset"]
-    if name not in ("style.css", "studio.js", "graph.js", "scene.js", "lexicon.js"):
+    if name not in ("style.css", "studio.js", "graph.js", "scene.js", "lexicon.js", "theme.js"):
         raise web.HTTPNotFound()
     media = "text/javascript" if name.endswith(".js") else "text/css"
     return web.FileResponse(root / name, headers={**headers, "Content-Type": media + "; charset=utf-8"})

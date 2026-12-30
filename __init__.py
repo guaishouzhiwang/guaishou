@@ -27,6 +27,26 @@ async def asset(request):
     media = "text/javascript" if name.endswith(".js") else "text/css"
     return web.FileResponse(root / name, headers={**headers, "Content-Type": media + "; charset=utf-8"})
 
+
+@routes.get("/huixing/catalog/local")
+async def local_catalog(request):
+    from ipaddress import ip_address
+    try:
+        addr = ip_address(request.remote or "")
+        hostname = request.url.host
+    except ValueError:
+        raise web.HTTPForbidden()
+    if not (getattr(addr, "ipv4_mapped", None) or addr).is_loopback or hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise web.HTTPForbidden()
+    if any(h in request.headers for h in ("Forwarded", "X-Forwarded-For", "X-Real-IP", "X-Forwarded-Host")):
+        raise web.HTTPForbidden()
+    if request.headers.get("Sec-Fetch-Site") != "same-origin":
+        raise web.HTTPForbidden()
+    item = root.parent / "recovery" / "atlas.json"
+    if item.parent.is_symlink() or item.is_symlink() or not item.is_file() or item.stat().st_size > 8000000:
+        raise web.HTTPNotFound()
+    return web.FileResponse(item, headers={"Cache-Control": "private, no-store", "Cross-Origin-Resource-Policy": "same-origin"})
+
 def resolve_model(request):
     kind = request.query.get("kind", "")
     name = request.query.get("name", "")

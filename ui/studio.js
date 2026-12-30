@@ -75,7 +75,11 @@ function options(type,k,fallback=[]){
  return arr.length?arr:fallback;
 }
 function checkpoints(){return options(modelKey(),"ckpt_name",options("CheckpointLoaderSimple","ckpt_name"))}
-function loraNames(){return options("LoraLoader","lora_name")}
+function loraNames(){
+ const names=options("LoraLoader","lora_name");
+ if(demo&&atlasRows.length&&sourceLabel!=="示例图册")return [...new Set([...atlasRows.map(x=>x.file),...names.filter(n=>!atlasItem(n))])];
+ return names;
+}
 function initial(m,model=""){
  return {mode:m,model,params:YH.defaults(m,YH.guess(model)),style:"",positive:"",negative:defaultNeg,loras:[],image:"",preview:""};
 }
@@ -139,7 +143,7 @@ async function refresh(){
   }
   await loadAtlas();connected=true;
   Object.values(states).forEach(align);
-  $("connection").textContent=demo?"0.5.0 · 预览":"慧星 0.5.0";$("connection").className=demo?"":"online";notice();
+  $("connection").textContent=demo?"0.5.1 · 预览":"慧星 0.5.1";$("connection").className=demo?"":"online";notice();
  }catch(e){connected=false;$("connection").textContent="连接失败";$("connection").className="";notice("请确认 ComfyUI 已启动，再点顶部刷新。"+e.message)}
  render();
 }
@@ -226,10 +230,10 @@ function toggleLora(name){
  if(i>=0)list.splice(i,1);else list.push({name,enabled:true,weight:.8,clip:.8,link:true});
  persist();render();
 }
-function tile(kind,name,click){
- const lora=kind==="loras",selected=lora?state().loras.some(l=>l.name===name&&l.enabled):state().model===name;
+function tile(kind,name,click,readOnly=false){
+ const lora=kind==="loras",selected=readOnly?false:lora?state().loras.some(l=>l.name===name&&l.enabled):state().model===name;
  const b=button("",click,"tile"+(selected?" selected":""),"",name);b.append(cover(kind,name),el("b","",lora?samples.find(x=>x.file===name)?.short||clean(name):clean(name)));
- if(selected||lora){const i=el("i");i.innerHTML=icon(selected?"yes":"plus");b.append(i)}
+ if(!readOnly&&(selected||lora)){const i=el("i");i.innerHTML=icon(selected?"yes":"plus");b.append(i)}
  return b;
 }
 function switchLora(name){
@@ -237,10 +241,11 @@ function switchLora(name){
  if(!old)return toggleLora(name);
  old.enabled=!old.enabled;persist();render();
 }
-function gallery(kind){
+function gallery(kind,readOnly=false){
  const lora=kind==="loras",all=lora?loraNames():checkpoints(),search=el("input"),grid=box("cards"),more=button("显示更多",()=>draw(false),"outline");
  search.placeholder="搜索名称、文件夹或触发词";search.type="search";
  let count=0;const selected=hint(""),filters=box("filters18");
+ const slots=readOnly?canvasLoras(branchNodes(readNodes())):[];
  const records=all.map(name=>{
   const a=atlasItem(name)||{},short=samples.find(v=>v.file===name)?.short||"";
   const game=a.game||a.series||name.split(/[\\/]/).slice(-2,-1)[0]||"未分类";
@@ -248,6 +253,7 @@ function gallery(kind){
  });
  const values={};
  if(lora)for(const [key,label] of [["category","类型"],["game","作品"],["base","底模"],["status","状态"]]){
+
   const picker=el("select");picker.setAttribute("aria-label","筛选"+label);picker.add(new Option("全部"+label,""));
   for(const value of key==="status"?["已启用","未启用"]:[...new Set(records.map(x=>x[key]))])picker.add(new Option(value,value));
   picker.onchange=()=>{values[key]=picker.value;draw()};filters.append(picker);
@@ -255,24 +261,25 @@ function gallery(kind){
  function draw(reset=true){
   const y=$("body").scrollTop;
   if(reset){grid.replaceChildren();count=0}
-  const on=new Set(state().loras.filter(l=>l.enabled).map(l=>l.name));
+  const on=new Set((readOnly?slots:state().loras).filter(l=>l.enabled).map(l=>l.name));
   const filtered=records.filter(r=>r.search.includes(search.value.trim().toLowerCase())&&Object.entries(values).every(([k,v])=>!v||(k==="status"?(on.has(r.name)?"已启用":"未启用"):r[k])===v));
   selected.textContent=filtered.length+" 个"+(lora?" · 启用 "+on.size:"");
   if(!filtered.length)grid.append(hint("没有匹配的模型"));
   for(const {name} of filtered.slice(count,count+40)){
    const holder=box("");
    const card=tile(kind,name,()=>{
-    if(lora){switchLora(name);draw();return}
+    if(lora){if(readOnly){canvasLoraPick(name,slots);return}switchLora(name);draw();return}
     const s=state();s.model=name;const type=YH.guess(name);
     if(type!==s.params.type&&mode!=="video")applySize(s,type);
     closeModal();persist();render();
-   });
+   },readOnly);
+   if(readOnly&&on.has(name))card.className+=" selected";
    holder.append(card,row(button("查看详情",()=>showCover(kind,name)),space(),button("",()=>setCover(kind,name),"","up","自选封面")));if(lora){const desc=atlasSummary(name);if(desc)holder.append(desc)}grid.append(holder);
   }
   count+=40;more.hidden=count>=filtered.length;
   if(reset)$("body").scrollTop=y;
  }
- let searchTimer;search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(grid.isConnected)draw()},120)};draw();modal(lora?"LoRA 模型库":"切换底模",row(search,selected,button("完成",closeModal,"primary")),...(lora?[filters]:[]),grid,more);
+ let searchTimer;search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(grid.isConnected)draw()},120)};draw();modal(lora?"LoRA 模型库":"切换底模",row(search,selected,button("完成",closeModal,"primary")),...(lora?[catalogBar(readOnly),filters]:[]),grid,more);
 }
 
 function loraItem(l){
@@ -423,8 +430,8 @@ function settingsPanel(){
  }
  const out=box("prefs",title("外观与主题色"),window.HuiXingTheme.panel(),title("提示词粘贴方式"),switches,hint("仅影响「粘贴」按钮。Ctrl+V、长按粘贴和手动粘贴始终覆盖。"),
   title("提示词存档 · "+prefs.entries.length+" 份"),row(button("导出备份",backup,"outline","save"),button("合并导入",()=>pick(".json",restore),"outline","up")),hint("保存在此浏览器。换电脑前可以导出一份备份。"),
-  title("LoRA 图册"),hint(catalogStatus()),row(button("打开我的图册",openAlbum,"outline"),button("导入图册索引",()=>pick(".json",importAtlas),"outline"),button("清除索引",async()=>{localStorage.removeItem(storage+"-catalog");catalogDate=0;await loadAtlas();render();settingsPanel()},"outline")),
-  title("慧星 · 0.5.0"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
+  title("LoRA 图册"),hint(catalogStatus()),atlasRows.length?button("导出分类备份",exportAtlas,"link","save"):box(""),row(button("打开我的图册",openAlbum,"outline"),button("导入图册索引",()=>pick(".json",importAtlas),"outline"),button("恢复默认来源",async()=>{localStorage.removeItem(storage+"-catalog");catalogDate=0;await loadAtlas();render();settingsPanel()},"outline")),
+  title("慧星 · 0.5.1"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
  modal("设置",out);
 }
 $("prefs").onclick=settingsPanel;
@@ -449,7 +456,7 @@ function prompts(key,label,target=null){
  return box("block promptBox",top,t);
 }
 
-const openAlbum=()=>gallery("loras");
+const openAlbum=()=>gallery("loras",onNative());
 let catalogDate=0,atlasRows=[],byName=new Map(),aliases=new Map(),sourceLabel="";
 function normName(n){return clean(n).normalize("NFKC").trim().toLowerCase()}
 function atlasItem(name){
@@ -464,28 +471,78 @@ function indexAtlas(a,label){
  atlasRows=a.rows;catalogDate=a.updated;sourceLabel=label;byName=new Map();aliases=new Map();
  const add=(map,n,r)=>{if(!n)return;const k=normName(n);map.set(k,map.has(k)&&map.get(k)!==r?null:r)};
  for(const r of a.rows){
-  add(byName,r.file,r);
+  add(byName,r.file,r);add(aliases,r.name,r);
   for(const n of r.aliases)add(aliases,n,r);
  }
 }
+function combineCatalogs(primary,extra){
+ if(!validCatalog(primary))return extra;
+ if(!validCatalog(extra))return primary;
+ const rows=new Map(primary.rows.map(r=>[normName(r.file),r]));
+ for(const r of extra.rows){
+  const key=normName(r.file),own=rows.get(key);
+  if(!own){if(rows.size<5000)rows.set(key,r);continue}
+  rows.set(key,{...own,category:own.category||r.category,base:own.base||r.base,
+   game:own.game||own.series||r.game||r.series,
+   groups:own.groups.length?own.groups:r.groups,aliases:[...new Set([...own.aliases,...r.aliases])]});
+ }
+ return {...primary,rows:[...rows.values()]};
+}
 function catalogStatus(){
- const matched=loraNames().filter(n=>atlasItem(n)).length;
- return atlasRows.length?sourceLabel+" · "+atlasRows.length+" 条 · 本机匹配 "+matched+" 个":"使用本机模型的同名预览图和触发词。可导入兼容的图册索引。";
+ const all=loraNames(),matched=all.filter(n=>atlasItem(n)).length;
+ if(!atlasRows.length)return "未读取到分类索引。请导入图册 JSON，模型文件不会改变。";
+ return sourceLabel+" · "+atlasRows.length+" 条 · "+(demo?"预览":"本机")+"匹配 "+matched+" / "+all.length+
+  (matched||!all.length?"":" · 请检查文件名或导入对应图册");
+}
+function catalogBar(readOnly){
+ const line=row(hint(catalogStatus()),space(),button("导入分类",()=>pick(".json",async f=>{await importAtlas(f);gallery("loras",readOnly)}),"outline","up"));
+ line.className+=" hxCatalog";
+ if(atlasRows.length)line.append(button("备份",exportAtlas,"link","save"));
+ return line;
+}
+function exportAtlas(){
+ const json=JSON.stringify({schema:1,updated:catalogDate,rows:atlasRows},null,0);
+ const a=el("a");a.href=URL.createObjectURL(new Blob([json],{type:"application/json"}));
+ a.download="HuiXing-LoRA-"+atlasRows.length+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
 function updateAtlas(a,label){
- if(!validCatalog(a))throw Error("索引内容不完整");
- localStorage.setItem(storage+"-catalog",JSON.stringify(a));
- indexAtlas(a,label);render();toast("图册已更新 · "+a.rows.length+" 条");
+ if(!validCatalog(a))throw Error("索引内容不完整，原分类已保留");
+ const current=readSaved(storage+"-catalog",null);
+ const next=combineCatalogs(a,current);
+ localStorage.setItem(storage+"-catalog",JSON.stringify(next));
+ indexAtlas(next,label);render();toast("图册已更新 · "+next.rows.length+" 条");
 }
 async function importAtlas(file){
- if(file.size>4000000)throw Error("图册文件过大");
- updateAtlas(JSON.parse(await file.text()),"手动导入");settingsPanel();
+ if(file.size>8000000)throw Error("图册文件过大");
+ const data=JSON.parse((await file.text()).replace(/^\uFEFF/,""));
+ updateAtlas(data,"手动导入");settingsPanel();
 }
+let atlasRead=0;
 async function loadAtlas(){
- const a=readSaved(storage+"-catalog",null);
- if(validCatalog(a))indexAtlas(a,"本地图册");
- else if(demo)indexAtlas({schema:1,updated:1,rows:catalogSamples},"示例图册");
- else{atlasRows=[];byName.clear();aliases.clear();catalogDate=0}
+ const pending=++atlasRead;
+ let previous=null;
+ if(!demo){
+  const old=readSaved("yh-v1-"+user+"-catalog",null);
+  if(validCatalog(old))previous=old;
+  if(["localhost","127.0.0.1","[::1]"].includes(location.hostname)){
+   try{
+    const legacy=await request("yinghui/catalog/local",{cache:"no-store",signal:AbortSignal.timeout(2200)});
+    if(validCatalog(legacy))previous=combineCatalogs(previous,legacy);
+   }catch{}
+   try{
+    const backup=await request("huixing/catalog/local",{cache:"no-store",signal:AbortSignal.timeout(2200)});
+    if(validCatalog(backup))previous=combineCatalogs(previous,backup);
+   }catch{}
+  }
+ }
+ if(pending!==atlasRead)return;
+ const current=readSaved(storage+"-catalog",null);
+ const merged=combineCatalogs(current,previous);
+ if(validCatalog(merged)){
+  const own=validCatalog(current);
+  indexAtlas(merged,own?(previous?"本机与旧版图册":"本地图册"):"恢复图册");
+ }else if(demo)indexAtlas({schema:1,updated:1,rows:catalogSamples},"示例图册");
+ else{atlasRows=[];byName.clear();aliases.clear();catalogDate=0;sourceLabel=""}
 }
 function atlasSummary(name){
  const item=atlasItem(name);
@@ -968,7 +1025,7 @@ function sourceBar(wrap,all){
 function syncCanvas(force=false){
  const api=window.yhNative;
  if(canFile())return;
- if(!api?.stamp){notice("未连接新版画布。请重启 ComfyUI，从「慧星 0.5.0」按钮打开。");return}
+ if(!api?.stamp){notice("未连接新版画布。请重启 ComfyUI，从「慧星 0.5.1」按钮打开。");return}
  const next=api.stamp(),changed=canvasToken?.key!==next.key;
  if(!force&&!changed){
   if(!onNative())return;
@@ -1116,7 +1173,80 @@ function quickValues(){
  if(!quickTarget)return state();
  return Object.fromEntries(Object.entries(quickTarget).map(([k,o])=>[k,o.f.value]));
 }
+let simpleCanvas=false;
+function setView(view){
+ document.activeElement?.blur?.();
+ nativeMode=view!=="preset";simpleCanvas=view==="simple";
+ quickTab="quick";notice();render(true);motion.enter($("form"));
+}
+function canvasLoras(nodes){
+ const slots=[];
+ for(const n of nodes){
+  const status=n.fields.find(f=>f.label==="节点状态");
+  const model=findField(n,"lora_name");
+  if(model&&/lora/i.test(n.type)&&!(/adapter/i.test(n.type))){
+   slots.push({name:model.value||"",n,field:model,enabled:!status?.value,
+    toggle(){if(!status)throw Error("请在原画布修改节点状态");status.save(status.value?0:4)},
+    replace(name){model.save(name);if(status?.value)status.save(0)}});
+  }
+  for(const f of n.fields){
+   if(f.nativeOnly||typeof f.value?.lora!=="string")continue;
+   const v=f.value;
+   slots.push({name:v.lora,n,field:f,power:true,enabled:v.on&&!status?.value,
+    toggle(){if(status?.value)throw Error("请先在节点列表启用该加载器");f.save({...f.value,on:!f.value.on})},
+    replace(name){if(status?.value)throw Error("请先在节点列表启用该加载器");f.save({...f.value,lora:name,on:true})}});
+  }
+ }
+ return slots;
+}
+function canvasLoraPick(name,slots){
+ const same=slots.filter(s=>s.name===name);
+ const apply=(slot,replace)=>guarded(()=>{
+  if(replace)slot.replace(name);else slot.toggle();
+  closeModal();render();toast("已更新当前画布 LoRA");
+ });
+ if(same.length)return apply(same.find(x=>x.enabled)||same[0],false);
+ const unused=slots.filter(s=>!s.enabled);
+ const empty=unused.find(s=>!s.name||s.name==="None");
+ if(empty)return apply(empty,true);
+ if(!unused.length)return showCover("loras",name);
+ modal("选择要替换的未启用 LoRA",hint("将所选位置替换为 "+clean(name)+" 并启用，其他位置保持不变。"),
+  ...unused.map(s=>button("#"+s.n.id+" · "+clean(s.name),()=>apply(s,true),"outline clip")));
+}
+function simpleLoras(nodes,shown){
+ const slots=canvasLoras(nodes),active=slots.filter(x=>x.enabled);
+ if(!slots.length)return null;
+ const body=box("ng-stack");
+ const one=s=>{
+  const {n,field:f,name}=s;
+  const thumb=button("",()=>showCover("loras",name),"qLoraPic");
+  if(name)thumb.append(cover("loras",name));
+  const flip=button(s.enabled?"已启用":"未启用",()=>guarded(()=>{s.toggle();render()}),s.enabled?"tinted":"outline");
+  const card=box("qb-group",row(thumb,button(clean(name)||"未选择",()=>showCover("loras",name),"link clip"),space(),flip));
+  const fields=box("qb-grid");shown.add(f);
+  if(s.power){
+   for(const [k,label] of [["strength","模型强度"],["strengthTwo","CLIP 强度"]])if(typeof f.value[k]==="number"){
+    fields.append(editOne({label,value:f.value[k],save(x){f.save({...f.value,[k]:x});this.value=f.value[k]}},()=>{},n.focus));
+   }
+  }else{
+   for(const k of ["lora_name","strength_model","strength_clip"]){
+    const item=findField(n,k);if(item){shown.add(item);fields.append(editOne(item,()=>{if(k==="lora_name")render()},n.focus))}
+   }
+  }
+  card.append(fields);
+  const summary=atlasSummary(name);if(summary)card.append(summary);
+  return card;
+ };
+ const category=s=>atlasItem(s.name)?.category||"其他";
+ for(const cat of new Set(active.map(category))){
+  const list=active.filter(s=>category(s)===cat);
+  body.append(details(cat+" · "+list.length,box("ng-stack",...list.map(one)),true));
+ }
+ if(slots.length>active.length)body.append(details("未启用 · "+(slots.length-active.length),box("ng-stack",...slots.filter(s=>!s.enabled).map(one))));
+ return block("LoRA · "+active.length+" / "+slots.length,button("选择 LoRA",()=>gallery("loras",true),"outline","grid"),body);
+}
 function quickGroup(nodes,bindings){
+ const simple=onNative()&&simpleCanvas;
  const wrap=box("ng-stack"),chosen=bindings.chosen;
  quickTarget=chosen;
  const trigger=button("绑定提示词",()=>promptBindingDialog(bindings),"link","sliders");
@@ -1124,6 +1254,9 @@ function quickGroup(nodes,bindings){
  const samplers=nodes.filter(n=>["steps","cfg","sampler_name","guidance","seed","noise_seed","scheduler","denoise"].some(k=>findField(n,k)));
  const sizes=nodes.filter(n=>findField(n,"width")||findField(n,"height"));
  const adapters=nodes.filter(n=>findField(n,"lora_name"));
+ if(!simple&&onNative()&&(adapters.length||nodes.some(n=>/Lora Loader/i.test(n.type)))){
+  wrap.append(row(title("LoRA 图册"),space(),button("分类与触发词",()=>gallery("loras",true),"outline","grid")));
+ }
  const idButton=n=>button("#"+n.id,()=>openBoard(n.id),"node-id","flow",n.name);
  const shown=new Set();
  function group(n,label,keys,head){
@@ -1136,14 +1269,22 @@ function quickGroup(nodes,bindings){
   }
   return box("qb-group",row(title(label),space(),head,idButton(n)),out);
  }
- for(const n of models)wrap.append(group(n,findField(n,"unet_name")?"扩散模型":"基础模型",["ckpt_name","unet_name","weight_dtype"]));
+ for(const n of models){
+  const unet=findField(n,"unet_name"),f=unet||findField(n,"ckpt_name");
+  const card=group(n,unet?"扩散模型":"基础模型",["ckpt_name","unet_name","weight_dtype"]);
+  if(simple&&f.value)card.prepend(row(el("strong","clip",clean(f.value)),space(),el("span","tag",unet?"UNET":"Checkpoint")));
+  wrap.append(card);
+ }
  const promptHeader=row(title("提示词"),space(),chosen.style&&chosen.positive&&button("整组存档",()=>book("pair"),"link","history"),trigger);
  if(Object.keys(chosen).length||bindings.options.length&&(!activeGroups.length||nodes.some(n=>/TextEncode|Prompt|StringConcatenate/i.test(n.type)))){
  wrap.append(promptHeader);
  if(!chosen.positive||!chosen.negative||Object.values(bindings.roles).some(x=>x.length>1))wrap.append(hint("未绑定的提示词会保留原值，可按节点编号手动选择。"));
  for(const k of ["style","positive","negative"])if(chosen[k])wrap.append(prompts(k,promptTypes[k]+" · #"+chosen[k].n.id,chosen[k]));
  }
- for(const n of adapters){
+ if(simple){
+  const list=simpleLoras(nodes,shown);if(list)wrap.append(list);
+ }
+ for(const n of adapters.filter(n=>!simple||!shown.has(findField(n,"lora_name")))){
   const l=findField(n,"lora_name"),name=String(l.value||""),status=n.fields.find(f=>f.label==="节点状态");
   const tile=button("",()=>showCover("loras",name),"qb-cover","","查看 LoRA 图册");if(name)tile.append(cover("loras",name));else tile.hidden=true;
   const badge=button(status?.value===4?"旁路":status?.value===2?"停用":"启用",()=>{if(guarded(()=>{status.save(status.value===0?4:0);return true}))render()},"tinted");
@@ -1155,7 +1296,7 @@ function quickGroup(nodes,bindings){
  for(const n of sizes)steps.append(group(n,"尺寸与批量",["width","height","batch_size","length"]));
  for(const [i,n] of samplers.entries())steps.append(group(n,"采样参数"+(samplers.length>1?" · "+(i+1):""),["seed","noise_seed","control_after_generate","steps","cfg","guidance","sampler_name","scheduler","denoise","start_at_step","end_at_step"]));
  for(const n of nodes)if(findField(n,"filename_prefix"))steps.append(group(n,"输出",["filename_prefix"]));
- if(steps.childElementCount)wrap.append(details("尺寸、采样与输出",steps));
+ if(steps.childElementCount)wrap.append(details(simple?"高级设置 · 尺寸、采样与输出":"尺寸、采样与输出",steps,simple));
  const extras=box("ng-stack");
  let extraCount=0;
  for(const n of nodes){
@@ -1206,16 +1347,19 @@ function quickGroup(nodes,bindings){
    wrap.append(details("#"+n.id+"  "+n.name,body));
   }
  }
- wrap.append(button("浏览全部节点 · "+nodes.length,()=>{quickTab="list";render(true)},"outline","flow"));
+ wrap.append(button("浏览全部节点 · "+nodes.length,()=>{simpleCanvas=false;quickTab="list";render(true)},"outline","flow"));
  return wrap;
 }
 function canvasPanel(all=readNodes()){
  const wrap=box("ng-stack"),nodes=quickTab==="list"?all:branchNodes(all);
  sourceBar(wrap,all);
  const bindings=quickOptions(branchNodes(all));
+ if(onNative()&&simpleCanvas)wrap.append(hint("内置流程与当前画布同步，修改会写回原节点。"));
  inlineReference(wrap,onNative()?promptOf(branchNodes(all)):flow);
  const bar=box("qb-tabs",...[["quick","快捷编辑"],["list","节点列表"]].map(([v,label])=>button(label,()=>{quickTab=v;render(true)},quickTab===v?"tinted":"")),space(),button("导出 JSON",downloadWorkflow,"","save"));
- wrap.append(bar);
+ if(onNative()&&simpleCanvas){
+  wrap.append(row(button("查看节点",()=>{simpleCanvas=false;quickTab="list";render(true)},"link","flow"),space(),button("导出 JSON",downloadWorkflow,"link","save")));
+ }else wrap.append(bar);
  if(!nodes.length){wrap.append(box("tip","没有读到节点，请在 ComfyUI 打开工作流，再点「重读」。"));return wrap}
  if(quickTab==="list")wrap.append(nodePanel(nodes,bindings));
  else wrap.append(quickGroup(nodes,bindings));
@@ -1308,7 +1452,10 @@ function nodeEntry(nodes){
  const bar=row();
  bar.className+=" ng-entry";
  if(mode==="image"&&(window.yhNative||canFile())){
-  for(const [value,label] of [[false,"内置流程"],[true,"当前画布"]])bar.append(button(label,()=>{nativeMode=value;quickTab="quick";notice();render(true);motion.enter($("form"))},value===!!onNative()?"tinted":""));
+  const view=onNative()?(simpleCanvas?"simple":"graph"):"preset";
+  for(const [value,label] of [["simple","内置流程"],["graph","当前画布"],["preset","独立预设"]]){
+   bar.append(button(label,()=>setView(value),value===view?"tinted":""));
+  }
  }else{
   bar.append(title(modes[mode]+"工作流"));
   if(window.yhNative)bar.append(button("跟随画布",()=>syncCanvas(true),"tinted","flow"));
@@ -1463,12 +1610,12 @@ function render(top=false){
  if(!onNative())nav.replaceChildren(...Object.entries(modes).map(([k,label])=>button(k==="image"&&nativeMode?"当前画布":label,()=>{if(k!=="ref"){switchMode(k);return}if(mode!=="image")switchMode("image");useReference()},k===mode?"active":"",k)));
  const nodes=mode==="flow"?[]:readNodes();
  if(mode!=="flow")form.append(nodeEntry(nodes));
- if(!demo&&!window.yhNative?.stamp)form.append(box("tip","未连接 ComfyUI 画布。请从原生画布右侧的「慧星 0.5.0」按钮进入。"));
+ if(!demo&&!window.yhNative?.stamp)form.append(box("tip","未连接 ComfyUI 画布。请从原生画布右侧的「慧星 0.5.1」按钮进入。"));
  if(onNative()){
   form.append(canvasPanel(nodes));
   const tabs=activeGroups.map((g,i)=>button(/角色参考/.test(g.label)?"独立 SDXL":g.label,()=>switchBranch(i),g.enabled?"active":"","",g.title));
-  if(!tabs.length)tabs.push(button("当前画布",()=>{quickTab="quick";render(true)},"active","flow"));
-  nav.replaceChildren(...tabs,button("内置流程",()=>{nativeMode=false;quickTab="quick";notice();render(true)}),button(canFile()?"工作流":"API 工作流",()=>switchMode("flow")));
+  if(!tabs.length)tabs.push(button(simpleCanvas?"内置流程":"当前画布",()=>{quickTab="quick";render(true)},"active","flow"));
+  nav.replaceChildren(...tabs,button(simpleCanvas?"当前画布":"内置流程",()=>setView(simpleCanvas?"graph":"simple")),button(canFile()?"工作流":"API 工作流",()=>switchMode("flow")));
   const active=nav.querySelector?.(".active");
   if(active&&nav.scrollWidth>nav.clientWidth)nav.scrollLeft=active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2;
  }

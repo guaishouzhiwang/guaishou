@@ -212,7 +212,7 @@ app.registerExtension({
     if (document.getElementById("hx-launch")) return;
     const button = document.createElement("button");
     button.id = "hx-launch";
-    button.textContent = "慧星 0.5.0 · 当前画布";
+    button.textContent = "慧星 0.5.1 · 当前画布";
     button.title = "打开绘画面板 · 拖动可移位 · Alt + H";
     button.style.cssText = "position:fixed;right:24px;bottom:158px;z-index:9999;color:white;background:#da512e;border:1px solid #ffffff40;box-shadow:0 4px 16px #0003;border-radius:24px;font:bold 14px system-ui;padding:10px 19px;cursor:pointer;touch-action:none";
     document.body.append(button);
@@ -281,7 +281,7 @@ app.registerExtension({
         overlay.style.cssText = "position:fixed;inset:0;border:0;width:100%;height:100%;z-index:2147483646;background:transparent";
         const url = new URL(api.apiURL("/huixing/"),location.href);
         if (api.user) url.searchParams.set("user",api.user);
-        url.searchParams.set("hx","050");
+        url.searchParams.set("hx","051");
         overlay.src = url;
         let attached;
         const connectPanel = () => {
@@ -289,7 +289,7 @@ app.registerExtension({
           if(!doc||doc===attached||doc.URL==="about:blank")return;
           attached=doc;
           overlay.contentWindow.yhNative=nativeEditor(app,hide);
-          if(!doc.querySelector('meta[name="huixing-studio"][content="0.5.0"]')){
+          if(!doc.querySelector('meta[name="huixing-studio"][content="0.5.1"]')){
             button.title="页面与插件版本不一致，请确认只安装了一份慧星并重新启动";
           }
           overlay.contentWindow.dispatchEvent?.(new Event("yh-native-ready"));

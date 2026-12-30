@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+.venv/
+*.safetensors
+*.gguf
+*.ckpt
+*.civitai.info
+*.zip
+atlas.json
+output/
+input/
+temp/
+.DS_Store
+Thumbs.db

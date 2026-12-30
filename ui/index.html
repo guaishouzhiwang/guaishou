@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta name="huixing-studio" content="0.1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>慧星 · ComfyUI 绘画面板</title>
+<script>
+if(location.protocol!=="file:" && !location.pathname.endsWith("/"))location.replace(location.pathname+"/"+location.search)
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<div class="brand"><svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#e95831"/><g fill="#fff"><path d="M26 5Q27 15 37 16Q27 18 26 27Q24 18 15 16Q24 14 26 5Z"/><path d="M6 32 17 20l3 3zM12 35l10-10 1.5 2zM5 24l7-8 1 2z"/></g></svg>慧星 <small>ComfyUI</small></div>
+<nav id="nav"></nav>
+<div class="tools"><span id="connection"></span><button id="refresh" title="刷新模型和节点" data-i="refresh"></button><button id="tasks" title="任务列表" data-i="tasks">任务 <b id="queueCount">0</b></button><button id="prefs" title="设置" data-i="sliders"></button><button id="history" title="生成历史" data-i="history"></button><button id="exit" title="返回节点界面 · Alt + H" >关闭面板</button></div>
+</header>
+<main>
+<section class="settings">
+<div class="scroll" id="form"></div>
+<div class="action"><div id="notice" hidden></div><div class="line"><button id="reset" title="恢复当前模式默认参数，保留提示词和底模" data-i="reset"></button><label class="amount18">任务数<input type="number" id="queueAmount" aria-label="任务数" min="1" max="100" step="1" value="1"></label><button class="primary" id="run"></button><button id="jump" class="outline" data-i="image" title="查看画布">画布</button></div></div>
+</section>
+<section class="viewer">
+<div class="line viewhead"><strong data-i="image">画布预览</strong><span class="tag" id="badge"></span><div class="spacer"></div><button id="reuse" title="送入参考图" data-i="ref">用作参考</button><button id="save" data-i="save" title="下载当前作品"></button><button id="full" data-i="full" title="放大查看"></button></div>
+<div id="stage"></div>
+<div id="progress" hidden><div class="line"><span id="status"></span><div class="spacer"></div><button id="cancel">停止任务</button></div><progress id="progressBar"></progress></div>
+<div id="strip"></div>
+</section>
+<section id="taskDock" tabindex="-1" aria-label="任务列表"></section>
+</main>
+<div id="graphView" hidden></div>
+<dialog id="dialog"><div id="dhead" class="line"><strong></strong><div class="spacer"></div><button data-i="x" id="close" title="关闭"></button></div><div id="body"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="scene.js"></script>
+<script src="graph.js"></script>
+<script src="studio.js"></script>
+<script src="lexicon.js"></script>
+</body>
+</html>

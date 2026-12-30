@@ -52,6 +52,7 @@ function notice(msg=""){$("notice").textContent=msg;$("notice").hidden=!msg}
 const motion=window.HuiXingTheme;
 function modal(name,...children){
  $("dialog")._artDispose?.();
+ $("dialog")._history=null;
  const changed=$("dialog").open&&$("dhead").firstChild.textContent!==name;
 
  $("dialog").className="";$("dhead").firstChild.textContent=name;$("body").replaceChildren(...children);
@@ -91,7 +92,7 @@ try{
 const pageBase=demo?new URL("file:///"):new URL("./",location.href);
 const apiBase=demo?pageBase:new URL(pageBase.pathname.endsWith("/api/huixing/")?"../":"../api/",pageBase);
 const url=(path,params={})=>{const x=new URL(path,apiBase);if(Object.keys(params).length)x.search=new URLSearchParams(params);return x.href};
-const fileQuery=f=>({filename:f.filename,type:f.type||"output",subfolder:f.subfolder||""});
+const fileQuery=f=>({filename:f.filename,type:f.type||"output",subfolder:f.subfolder||"",...(f.run?{hx_run:f.run}:{})});
 const view=f=>demo?f.src:url("view",fileQuery(f));
 const thumb=f=>demo?f.src:url("huixing/thumb/local",fileQuery(f));
 async function request(path,config={}){
@@ -138,7 +139,7 @@ async function refresh(){
   }
   await loadAtlas();connected=true;
   Object.values(states).forEach(align);
-  $("connection").textContent=demo?"0.3.0 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
+  $("connection").textContent=demo?"0.3.1 · 预览":"已连接";$("connection").className=demo?"":"online";notice();
  }catch(e){connected=false;$("connection").textContent="连接失败";$("connection").className="";notice("请确认 ComfyUI 已启动，再点顶部刷新。"+e.message)}
  render();
 }
@@ -423,7 +424,7 @@ function settingsPanel(){
  const out=box("prefs",title("外观与主题色"),window.HuiXingTheme.panel(),title("提示词粘贴方式"),switches,hint("仅影响「粘贴」按钮。Ctrl+V、长按粘贴和手动粘贴始终覆盖。"),
   title("提示词存档 · "+prefs.entries.length+" 份"),row(button("导出备份",backup,"outline","save"),button("合并导入",()=>pick(".json",restore),"outline","up")),hint("保存在此浏览器。换电脑前可以导出一份备份。"),
   title("LoRA 图册"),hint(catalogStatus()),row(button("打开我的图册",openAlbum,"outline"),button("导入图册索引",()=>pick(".json",importAtlas),"outline"),button("清除索引",async()=>{localStorage.removeItem(storage+"-catalog");catalogDate=0;await loadAtlas();render();settingsPanel()},"outline")),
-  title("慧星 · 0.3.0"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
+  title("慧星 · 0.3.1"),hint("内置流程每次发送一项。暂停只暂停后续提交，已发送的任务由 ComfyUI 管理。请在等待队列清空前保持页面打开。"));
  modal("设置",out);
 }
 $("prefs").onclick=settingsPanel;
@@ -1237,6 +1238,10 @@ $("reset").onclick=()=>{
 
 function media(file,large=false){
  const video=/\.(mp4|webm|mov|mkv|m4v)$/i.test(file.filename),x=video?el("video"):picture(large?view(file):thumb(file),file.filename);
+ if(!large&&!video&&!demo){
+  const failed=x.onerror;
+  x.onerror=()=>{x.onerror=failed;x.src=view(file)};
+ }
  if(video&&!large){const label=el("span","blank","视频");return label}
  if(video){x.src=view(file);x.controls=large;x.loop=true;x.muted=true;x.autoplay=large;x.playsInline=true;x.preload="metadata"}
  return x;
@@ -1278,24 +1283,26 @@ function show(file=null){
  }
  const {tray,count,items}=strip._rail;
  if(recent!==strip._recent){
-  strip._recent=recent;
-  const keep=new Set(recent);
-  for(const [f,btn] of items)if(!keep.has(f)){btn.remove();items.delete(f)}
-  count.textContent=recent.length+" 张";
-  recent.forEach((f,i)=>{
-   let b=items.get(f);
-   if(!b){
-    const go=button("",()=>show(f),"artGo","","查看 "+(f.title||f.filename));
-    go.append(media(f),el("span","",f.job?"#"+f.job:f.title||f.filename));
-    b=box("artFrame",go,collection.star(f));
-    items.set(f,b);
-   }
-   if(tray.children[i]!==b)tray.insertBefore(b,tray.children[i]||null);
+  const first=recent[0];
+  count.textContent=(recent.length===120?"最近 ":"")+recent.length+" 张";
+  count.title=first?.job?"最新完成 #"+first.job+" · "+first.filename:"最近 120 张，最新作品排在最前";
+  syncTiles(tray,items,f=>{
+   const go=button("",()=>show(f),"artGo","","查看 "+(f.title||f.filename));
+   const image=media(f);
+   if(f===first)image.loading="eager";
+   go.append(image,el("span","",f.job?"#"+f.job:f.title||f.filename));
+   return box("artFrame",go,collection.star(f));
   });
+  strip._recent=recent;
+  refreshOpenHistory();
  }
  strip._chosen?.classList.remove("active");strip._chosen=items.get(file);
  strip._chosen?.classList.add("active");
- if(recent[0]===file)tray.scrollLeft=0;
+ if(recent[0]===file){
+  tray.scrollLeft=0;
+  const first=strip._chosen;
+  if(first)requestAnimationFrame(()=>{if(strip._chosen===first)tray.scrollLeft=0});
+ }
 }
 function zoom(){
  const x=current?media(current,true):picture(landscape(example));x.className="big";
@@ -1311,12 +1318,40 @@ $("reuse").onclick=async()=>{
   if(innerWidth<=760)window.scrollTo(0,0);
  }catch(err){notice(err.message)}
 };
+function syncTiles(container,items,create){
+ const keep=new Set(recent);
+ for(const [file,node] of items)if(!keep.has(file)){node.remove();items.delete(file)}
+ recent.forEach((file,i)=>{
+  let node=items.get(file);
+  if(!node){node=create(file);items.set(file,node)}
+  if(container.children[i]!==node)container.insertBefore(node,container.children[i]||null);
+ });
+}
+function historyTile(f){
+ const b=button("",()=>{show(f);closeModal()},"tile");
+ b.append(media(f),el("b","",(f.job?"#"+f.job+" · ":"")+f.filename));
+ return box("artCell",b,collection.star(f));
+}
+function refreshOpenHistory(){
+ const pane=$("dialog")._history;
+ if(!pane||!$("dialog").open||!pane.grid.isConnected)return;
+ syncTiles(pane.grid,pane.items,historyTile);
+ pane.empty.hidden=!!recent.length;
+ pane.latest.disabled=!recent.length;
+ pane.label.textContent=recent[0]?.job?"最新 #"+recent[0].job:recent.length+" 张";
+}
 function historyPanel(){
- const grid=box("cards");
- for(const f of recent){
-  const b=button("",()=>{show(f);closeModal()},"tile");b.append(media(f),el("b","",f.filename));grid.append(box("artCell",b,collection.star(f)));
+ const grid=box("cards"),label=hint(""),empty=hint("还没有生成记录");
+ const latest=button("回到最新",()=>{if(recent.length)show(recent[0]);closeModal()},"link");
+ const tools=row(collection.folder(),label,space(),latest);
+ const pane={grid,items:new Map(),label,empty,latest};
+ if(!demo){
+  const recover=button("找回作品",()=>recoverHistory(pane,recover),"outline","refresh","读取本机 ComfyUI 最近 10 个任务");
+  tools.append(recover);
  }
- modal("生成历史",row(collection.folder(),hint("点击图片返回画布"),space(),button("回到最新",()=>{show(recent[0]);closeModal()},"link")),recent.length?grid:hint("还没有生成记录"));
+ modal("生成历史",tools,empty,grid);
+ $("dialog")._history=pane;
+ refreshOpenHistory();
 }
 $("history").onclick=historyPanel;
 const jobs=new Map(),busyStates=["running","pending","submitted"];
@@ -1397,7 +1432,7 @@ function taskDetail(t){
  modal("任务详情",row(button("返回列表",openTasks,"outline"),space(),title("#"+t.number+" · "+modes[t.mode]),t.snapshot?button("查看工作流",()=>graphDetail(t),"outline","flow"):box("")),msg,live,data,t.error?box("tip",t.error):box(""),grid);
 }
 
-$("dialog").addEventListener("close",()=>{selectedJob=null;if(!$("dialog").open)$("dialog")._artDispose?.()});
+$("dialog").addEventListener("close",()=>{selectedJob=null;if(!$("dialog").open){$("dialog")._artDispose?.();$("dialog")._history=null}});
 $("run").onclick=async()=>{
  if(submitting||uploading)return;
  notice();
@@ -1424,7 +1459,16 @@ function jobChanged(){
 function onEvent(type,data){
  const t=activeTask;
  if(!t||!t.serverId||data?.prompt_id!==t.serverId)return;
+ if(type==="executed"&&data.node!=null&&data.output){
+  const output={};
+  for(const k of ["images","videos","gifs"])if(Array.isArray(data.output[k]))output[k]=data.output[k];
+  if(Object.keys(output).length)(t.delivered??=Object.create(null))[data.node]=output;
+  return;
+ }
  if(["execution_success","execution_error","execution_interrupted"].includes(type)){
+  if(type==="execution_success"){t.confirmed=true;t.node="正在同步作品";t.step="";paintQueue()}
+  if(type==="execution_interrupted")t.interrupted=true;
+  t.refreshDue=true;
   if(type==="execution_error")t.error=data.exception_message||"执行失败";
   checkTask();return;
  }
@@ -1449,15 +1493,81 @@ function connect(){
   sock.onclose=()=>{sock=null;setTimeout(connect,5000)};
  }catch{}
 }
+function fileKey(f){
+ return JSON.stringify([f.type||"output",f.subfolder||"",f.filename]);
+}
+function mergeRecent(incoming,existing){
+ const found=new Set(),items=[];
+ for(const f of [...incoming,...existing]){
+  const key=fileKey(f);
+  if(found.has(key))continue;
+  found.add(key);items.push(f);
+  if(items.length===120)break;
+ }
+ return items;
+}
+function recoverable(data,known){
+ const list=Object.entries(data||{}).reverse().map(([serverId,entry])=>{
+  const events=entry?.status?.messages||[];
+  const end=events.find(([k])=>k==="execution_success")?.[1]?.timestamp;
+  return {serverId,entry,end:Number(end)||0};
+ }).sort((a,b)=>b.end-a.end);
+ const files=[];
+ for(const {serverId,entry,end} of list){
+  if(!entry||entry.status?.completed===false||entry.status?.status_str==="error")continue;
+  if(entry.status?.messages?.some(([k])=>k==="execution_interrupted"||k==="execution_error"))continue;
+  for(const f of readOutput(entry,{serverId,mode:"flow"})){
+   if(f.type!=="output")continue;
+   f.completedAt=end;
+   files.push(f);
+  }
+ }
+ const existing=new Map(known.map(f=>[fileKey(f),f]));
+ return mergeRecent(files,[]).filter(f=>{
+  const old=existing.get(fileKey(f));
+  return !old||old.run!==f.run&&f.completedAt>(old.completedAt||0);
+ });
+}
+async function recoverHistory(pane,trigger){
+ trigger.disabled=true;trigger.textContent="读取中…";
+ try{
+  const response=await request("history?max_items=10",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+  if($("dialog")._history!==pane||!$("dialog").open)return;
+  const candidates=recoverable(response,recent);
+  if(!candidates.length){toast("最近 10 个任务没有可补入的已保存作品");return}
+  const grid=box("cards"),selected=new Set();
+  const save=button("补入所选",()=>{
+   const fresh=recoverable(response,recent).filter(f=>selected.has(fileKey(f)));
+   if(fresh.length){
+    recent=mergeRecent(fresh,recent).sort((a,b)=>(b.completedAt||0)-(a.completedAt||0));
+    persist();show(recent[0]);
+   }
+   historyPanel();toast("已补入 "+fresh.length+" 张作品");
+  },"primary");
+  save.disabled=true;
+  for(const file of candidates){
+   const key=fileKey(file),b=button("",()=>{
+    if(selected.has(key))selected.delete(key);else selected.add(key);
+    b.setAttribute("aria-pressed",String(selected.has(key)));
+    save.textContent="补入所选 · "+selected.size;save.disabled=!selected.size;
+   },"tile hxRecover");
+   b.setAttribute("aria-pressed","false");
+   b.append(media(file),el("b","",file.filename));grid.append(b);
+  }
+  modal("找回作品",row(button("返回历史",historyPanel,"link"),space(),save),
+   hint("来自此 ComfyUI 最近 10 个任务。点击选择自己的图片，只补入本地历史，最多保留最近 120 张。"),grid);
+ }catch(e){if($("dialog")._history===pane&&$("dialog").open)toast("读取失败，请检查 ComfyUI 连接后重试")}
+ finally{trigger.disabled=false;trigger.textContent="找回作品"}
+}
 const readOutput=(entry,t)=>{
  const files=new Map();
  for(const [output,out] of Object.entries(entry.outputs||{})){
   for(const key of ["images","gifs","videos"]){
    if(!Array.isArray(out?.[key]))continue;
    for(const v of out[key]){
-    if(typeof v?.filename!=="string")continue;
-    const f={output,filename:v.filename,subfolder:v.subfolder||"",type:v.type||"output",mode:t.mode,job:t.number,title:v.filename};
-    files.set(view(f),f);
+    if(typeof v?.filename!=="string"||!v.filename)continue;
+    const f={output,run:t.serverId,filename:v.filename,subfolder:v.subfolder||"",type:v.type||"output",mode:t.mode,job:t.number,title:v.filename};
+    files.set(fileKey(f),f);
    }
   }
  }
@@ -1468,13 +1578,14 @@ function finishTask(t,result,error="",graph){
  if(activeTask!==t)return;
  clearTimeout(watchTimer);activeTask=null;
  try{sessionStorage.removeItem(activeKey)}catch{}
+ delete t.delivered;
  t.status=result;t.end=t.serverEnd||Date.now();t.error=error;t.ratio=null;t.step="";
  if(error){paused18=true;notice(error+" 后续任务已暂停。")}
  if(t.files?.length){
-  collection.collect(t,graph);
-  const ids=new Set(t.files.map(view));
-  recent=[...t.files,...recent.filter(f=>!ids.has(view(f)))].slice(0,120);
-  show(recent[0]);persist();
+  try{collection.collect(t,graph)}catch{notice("生成结果已收到，但未能记录绘画参数。")}
+  for(const f of t.files)f.completedAt=t.end;
+  recent=mergeRecent(t.files,recent);
+  persist();show(recent[0]);
  }
  const old=[...jobs.values()].filter(j=>!ongoing(j)).sort(compare);
  for(const j of old.slice(120))if(j.id!==selectedJob)jobs.delete(j.id);
@@ -1483,22 +1594,36 @@ function finishTask(t,result,error="",graph){
 }
 async function checkTask(){
  const t=activeTask;if(monitoring||!t?.serverId)return;
- clearTimeout(watchTimer);monitoring=true;
+ clearTimeout(watchTimer);monitoring=true;t.refreshDue=false;
  try{
-  const h=await request("history/"+encodeURIComponent(t.serverId),{signal:AbortSignal.timeout(12000)});
+  const h=await request("history/"+encodeURIComponent(t.serverId),{cache:"no-store",signal:AbortSignal.timeout(12000)});
   if(t!==activeTask)return;
   queueError="";
   const entry=h[t.serverId];
+  if(t.interrupted)return finishTask(t,"cancelled");
   if(entry){
    const messages=entry.status?.messages||[];
    const start=messages.find(x=>x[0]==="execution_start")?.[1]?.timestamp;
    if(start>1e12){t.start=start;t.approx=false}const end=messages.find(x=>["execution_success","execution_error","execution_interrupted"].includes(x[0]))?.[1]?.timestamp;if(end>=t.start)t.serverEnd=end;
    if(messages.some(x=>x[0]==="execution_interrupted"))return finishTask(t,"cancelled");
    if(entry.status?.status_str==="error"||t.error)return finishTask(t,"failed",t.error||"ComfyUI 执行失败。");
+   if(entry.status?.completed===false&&!t.confirmed)return;
    t.files=readOutput(entry,t);
+   if(t.confirmed&&t.delivered&&!t.files.some(f=>f.type==="output")){
+    const delivered=readOutput({outputs:t.delivered},t);
+    if(delivered.some(f=>f.type==="output")||!t.files.length)t.files=delivered;
+   }
+   if(!t.files.length&&(t.emptyPolls=(t.emptyPolls||0)+1)<3)return;
    return finishTask(t,"done","",entry.prompt?.[2]);
   }
   if(t.error)return finishTask(t,"failed",t.error);
+  if(t.confirmed){
+   const files=readOutput({outputs:t.delivered},t);
+   t.historyMiss=(t.historyMiss||0)+1;
+   if(files.length&&t.historyMiss>=2&&(files.some(f=>f.type==="output")||t.historyMiss>=5)){
+    t.files=files;return finishTask(t,"done");
+   }
+  }
   if(!t.lastCount||Date.now()-t.lastCount>8000){
    const stat=await request("prompt",{signal:AbortSignal.timeout(8000)});
    if(t!==activeTask)return;
@@ -1511,7 +1636,10 @@ async function checkTask(){
  }catch{queueError="正在等待 ComfyUI 恢复连接";paintQueue()}
  finally{
   monitoring=false;
-  if(t===activeTask)watchTimer=setTimeout(checkTask,document.hidden?6500:1800);
+  if(t===activeTask){
+   const urgent=t.refreshDue||t.confirmed&&(t.fastChecks=(t.fastChecks||0)+1)<=4;
+   watchTimer=setTimeout(checkTask,urgent?200:document.hidden?6500:1800);
+  }
  }
 }
 async function pump(){
@@ -1625,8 +1753,8 @@ function buildLine(t){
  detail.append(image,info);
  const node=box("qLine",pick,detail);
  return {node,update(){
-  if(this.last!==t.status){
-   this.last=t.status;pick.hidden=t.status!=="pending";tag.className="state "+t.status;
+  if(this.last!==t.status||this.file!==t.files?.[0]){
+   this.file=t.files?.[0];this.last=t.status;pick.hidden=t.status!=="pending";tag.className="state "+t.status;
    if(t.files?.length)image.replaceChildren(media(t.files[0]));
    else image.innerHTML=icon(ongoing(t)?"refresh":"image");
    bar.hidden=t.status!=="running";

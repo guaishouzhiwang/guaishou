@@ -83,7 +83,7 @@ _thumbnail_slots = asyncio.Semaphore(2)
 
 
 @lru_cache(maxsize=120)
-def _thumbnail(path, modified):
+def _thumbnail(path, modified, revision):
     with Image.open(path) as im:
         if im.width * im.height > 50_000_000:
             raise ValueError("image too large")
@@ -109,7 +109,8 @@ async def thumbnail(request):
         raise web.HTTPNotFound()
     try:
         async with _thumbnail_slots:
-            data = await asyncio.to_thread(_thumbnail, path, path.stat().st_mtime_ns)
+            revision = request.query.get("hx_run", "")[:128]
+            data = await asyncio.to_thread(_thumbnail, path, path.stat().st_mtime_ns, revision)
     except (OSError, ValueError, Image.DecompressionBombError):
         raise web.HTTPNotFound()
     return web.Response(body=data, content_type="image/jpeg", headers=headers)

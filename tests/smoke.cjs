@@ -66,6 +66,19 @@ async function test(){
  assert(q.paused());
  await timers.shift()();
  assert.equal(submitted,2);
+ q.pause(false);
+ history={};
+ await q.pump();await flush();
+ q.onEvent("executed",{prompt_id:"p3",node:5,output:{images:[{type:"temp",filename:"preview.png"}]}});
+ q.onEvent("executed",{prompt_id:"p3",node:6,output:{images:[{type:"output",filename:"saved.png"}]}});
+ assert.equal(q.images().length,1);
+ q.onEvent("execution_success",{prompt_id:"p3"});
+ await flush();await q.checkTask();
+ assert.equal(q.jobs.get(3).status,"done");
+ assert.equal(q.images()[0].filename,"saved.png");
+ assert.equal(q.images().length,2);
+ q.onEvent("execution_success",{prompt_id:"p3"});
+ assert.equal(q.images().length,2);
  console.log("Passed: four modes, template links, serial submission, pause, progress, result deduplication, failure handling");
 }
 test().catch(err=>{console.error(err);process.exitCode=1});

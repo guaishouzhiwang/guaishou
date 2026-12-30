@@ -419,3 +419,8 @@ button.primary:active {filter:brightness(.96)}
 .artAsk {width:min(380px,92vw);padding:22px;gap:16px}
 .artAsk p {margin:0;color:var(--second);font-size:14px;line-height:1.65}
 .artAsk .line {gap:10px}
+/* Keep newly inserted results at the start, even after the rail fills up. */
+#strip .thumbs {overflow-anchor:none;scroll-snap-type:none;scroll-behavior:auto}
+#strip .thumbs .artFrame.active {box-shadow:inset 0 0 0 2px var(--accent)}
+.hxRecover[aria-pressed=true] {outline:3px solid var(--accent);outline-offset:-3px}
+.hxRecover[aria-pressed=true] b {background:var(--accent);color:white}

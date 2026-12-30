@@ -49,6 +49,14 @@ async def check(folder):
             with Image.open(BytesIO(await response.read())) as image:
                 assert image.size == (320, 200)
         assert ns["_thumbnail"].cache_info().hits == 1
+        picture = folder / "example.preview.png"
+        old = picture.stat()
+        Image.new("RGB", (1280, 800), "red").save(picture)
+        import os
+        os.utime(picture, ns=(old.st_atime_ns, old.st_mtime_ns))
+        response = await client.get(thumb, params={"filename": picture.name, "hx_run": "job2"})
+        with Image.open(BytesIO(await response.read())) as image:
+            assert image.getpixel((0, 0))[0] > 240
         for bad in ["../test.png", "example.civitai.info", model]:
             assert (await client.get(thumb, params={"filename": bad})).status == 404
 
